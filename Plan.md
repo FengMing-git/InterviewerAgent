@@ -14,7 +14,8 @@
 | Web | FastAPI + Uvicorn | REST + SSE（`StreamingResponse`，`text/event-stream`，手写事件格式） |
 | Agent / LLM | LangChain 1.x + langchain-openai（OpenAI 兼容协议）+ langchain-tavily | 核验用 `create_agent`（ReAct）；结构化输出用 `with_structured_output` |
 | 数据库 | MySQL 8（InnoDB，utf8mb4）+ SQLAlchemy 2.0（同步）+ PyMySQL | `create_all` 建表，不用迁移工具 |
-| 简历解析 | PyMuPDF（PDF）、python-docx（DOCX）、直接读取（TXT/MD） | |
+| 简历解析 | PyMuPDF（PDF）、python-docx（DOCX）、直接读取（TXT/MD） | 扫描件 PDF 走云端 OCR（见下一行） |
+| 扫描件 PDF OCR | PaddleOCR-VL-1.6（AI Studio），`mcp` 客户端库经 `uvx --from paddleocr-mcp` 启动 MCP 子进程，后端直接调用 | 不安装本地 OCR 模型；运行环境需要 uv/uvx，首次调用自动下载 `paddleocr-mcp` |
 | 外部 HTTP | httpx | GitHub REST、网页抓取 |
 | 安全 | bcrypt（密码）、PyJWT（登录）、cryptography AESGCM（自定义 API Key） | 需新增依赖 `bcrypt`、`pyjwt` |
 | 后台任务 | FastAPI `BackgroundTasks`（进程内） | 单进程部署，不引入 Celery/Redis |
@@ -43,7 +44,7 @@ MySQL（3 张表）  uploads/（简历原件）  外部：阿里云百炼 / Tavi
 | SRS 功能模块 | 模块划分报告 | 代码位置 |
 | --- | --- | --- |
 | 1 用户管理 | M2 / M12 | `api/auth.py`、`api/users.py`、`core/security.py` |
-| 2 简历解析 | M4 | `services/resume_parser.py` |
+| 2 简历解析 | M4 | `services/resume_parser.py`、`services/paddleocr.py`（扫描件 PDF 云端 OCR） |
 | 3 项目分析 | M5（拆出） | `services/project_analysis.py` |
 | 4 联网背景核验 | M5 | `services/research.py`（面试前）、`services/answer_verify.py`（面试中） |
 | 5 面试官初始化 | M6 | `services/interviewer_init.py` |
@@ -81,6 +82,7 @@ backend/
 │   │   ├── stream.py          # SSE：开始面试、提交回答
 │   │   └── reports.py         # 报告 JSON、Markdown 导出
 │   ├── services/              # 见 §2 表
+│   │   ├── paddleocr.py       # 扫描件 PDF → PaddleOCR-VL 云端 OCR（独立 MCP 子进程，§6.1）
 │   │   ├── quota.py           # 每日免费额度、活动会话上限（排队）
 │   │   └── cleanup.py         # 30 天简历原件清理
 │   └── agent/
@@ -92,7 +94,11 @@ backend/
 │           └── web.py         # web_fetch（正文抽取、拒绝内网地址）
 ├── uploads/                   # 简历原件（uuid 文件名，不入库）
 ├── static/                    # Next.js 导出产物（不入库）
+├── scripts/                   # 手动运行脚本（消耗真实 token，不进 pytest）
+│   ├── parse_resume_timing.py # 真实简历解析计时：抽取/LLM 耗时、token 用量、画像摘要
+│   └── compare_ocr_pipelines.py # 对比「后端直接调用 PaddleOCR」vs「LLM 自主调用 PaddleOCR」（不再比较本地 OCR）
 └── tests/
+    └── test_paddleocr.py      # 云端 OCR 单测（mock MCP，不联网），见 §10
 frontend/                      # Next.js 项目
 ```
 
@@ -190,7 +196,7 @@ frontend/                      # Next.js 项目
 ① POST /interviews（简历文件 + 1～3 个仓库地址）
    校验格式与大小（40001 / 40002）→ 落盘 uuid → 建 interview(status=preparing)
    后台并行：简历解析 ∥ 项目分析
-     简历解析：抽取文本（PDF 抽不出文字 → 40003）→ LLM 结构化输出 D1
+     简历解析：抽取文本（PDF 文字层 < 20 字符 → 云端 OCR，见下）→ LLM 结构化输出 D1
      项目分析：每个仓库按流水线：元数据 + 语言 + README + 目录树
                → LLM 从目录树挑出 ≤5 个关键文件 → 读取 → LLM 生成 D2（含 findings）
                仓库不存在或私有 → 42201；被限流 → 保留已获取的部分，标 partial
@@ -203,6 +209,15 @@ frontend/                      # Next.js 项目
 ```
 
 核验不阻塞开始面试。状态机进入第 4 阶段时如果核验还没结束，就用已入库的条目临时生成第 4 阶段的方向；一条都没有就直接跳过第 4 阶段。
+
+**扫描件 PDF OCR（`services/paddleocr.py`）**：
+
+- PDF 优先读取文字层；提取文本少于 20 字符判定为扫描件，调用 PaddleOCR-VL-1.6（AI Studio）识别，结果继续走现有 LLM 生成结构化画像 D1。DOCX/TXT/Markdown 路径不变。
+- 后端用 `mcp` 客户端直接调用（不经过 LLM 工具选择）：每次识别独立启动 `uvx --from paddleocr-mcp paddleocr_mcp` 子进程，用完即关闭；首次调用自动下载 `paddleocr-mcp`，无需本地 OCR 模型。
+- 整体超时 `OCR_TIMEOUT = 180 s`（覆盖 MCP 启动、识别与关闭）；超时 → 50401，服务失败 → 50000（HTTP 502），前端可 `retry/parse` 重试，**不回退本地 OCR**；OCR 后仍为空 → 40003。
+- **隐私**：无有效文字层的 PDF 会发送至 AI Studio，最多上传前 `OCR_MAX_PAGES = 10` 页（超出用 PyMuPDF 截成临时 PDF，用后删除）；不记录 OCR 正文或凭证（MCP stderr 丢弃，不落盘）。
+- token 在 `backend/.env` 配置 `PADDLEOCR_MCP_AISTUDIO_ACCESS_TOKEN`，真实环境变量优先；未配置不影响文字版 PDF，扫描件返回明确的配置错误（HTTP 503）。缺 uvx 同样返回 503。
+- 加密或损坏的 PDF 不触发云端调用，直接 40003。
 
 ### 6.2 联网核验 Agent（`services/research.py`）
 
@@ -336,8 +351,12 @@ frontend/                      # Next.js 项目
 ## 9. 配置（`config.py`）
 
 - **.env 必填**：在现有项目基础上新增 `JWT_SECRET`、`APP_ENCRYPTION_KEY`（32 字节密钥的 base64，用于 AES-GCM）。`.env.example` 同步更新。
+- **.env 可选**：`PADDLEOCR_MCP_AISTUDIO_ACCESS_TOKEN`（仅扫描件 OCR 需要，真实环境变量优先；缺失时文字版 PDF 不受影响，扫描件返回配置错误）。`.env.example` 已同步。
 - **新增调参常量**：
   - `SCORE_WEIGHTS`
+  - `OCR_MAX_PAGES = 10`
+  - `OCR_TIMEOUT = 180`
+  - `PADDLEOCR_MODEL = "PaddleOCR-VL-1.6"`
   - `FREE_INTERVIEWS_PER_DAY = 4`
   - `MAX_ACTIVE_SESSIONS = 10`
   - `RESUME_RETENTION_DAYS = 30`
@@ -361,7 +380,8 @@ frontend/                      # Next.js 项目
 | `test_research_whitelist.py` | 不在来源白名单里的证据 URL 被拒绝写入 |
 | `test_idempotency.py` | 重复的 client_msg_id 不会重复生成；生成中再请求返回 409；异常后 generating 被复位 |
 | `test_report.py` | 引文 ID 校验与回查、总分加权计算和四舍五入 |
-| `test_resume_parser.py` | 四种格式能抽取文本；PDF 无文字层返回 40003；格式不支持和超大文件返回对应错误码 |
+| `test_resume_parser.py` | 四种格式能抽取文本；文字版 PDF 不触发云端 OCR；扫描件走云端 OCR（mock），OCR 后仍为空返回 40003；OCR 失败记 warning 且不调用 LLM；格式不支持和超大文件返回对应错误码 |
+| `test_paddleocr.py` | 云端 OCR（mock MCP，不联网）：缺 token / 缺 uvx 的配置错误、只上传前 10 页并清理临时文件、启动与整体超时受约束、错误信息不泄露正文与凭证、保留表格和链接、工具报错 / 空结果 / 异常响应的处理 |
 | `test_tools.py` | GitHub、网页工具的正常结果与 404、403、超时（httpx mock），web_fetch 拒绝内网地址 |
 | `test_security.py` | bcrypt、JWT 过期、AES-GCM 加解密往返、访问他人资源返回 403 |
 | `test_quota.py` | 每日额度跨日重置、超过 10 个活动会话时排队 |

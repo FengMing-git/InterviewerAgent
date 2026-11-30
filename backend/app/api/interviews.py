@@ -1,7 +1,8 @@
 """面试 CRUD 与准备流程（Plan §7：/interviews 系列）。
 
-P1 覆盖：创建（multipart 上传 + 仓库地址 → 202 后台解析 ∥ 分析）、
-列表 / 详情（向导页轮询）、确认画像与面试配置、重试解析任务、删除。
+P1：创建（multipart 上传 + 仓库地址 → 202 后台解析 ∥ 分析）、
+列表 / 详情（向导页轮询）、确认画像与面试配置、重试任务、删除。
+P2：确认后派发「面试官初始化 ∥ 联网核验」，重试支持 research / init。
 SSE（start / answers）、跳过 / 结束、消息列表随 P3 落地。
 
 上传校验顺序（SRS O4 错误码）：扩展名 40001 → 大小 40002 → 仓库地址 40000。
@@ -26,21 +27,30 @@ from app.models.schemas import (
     InterviewCreated,
     InterviewDetail,
     InterviewSummary,
+    Persona,
     ProfileConfirmRequest,
+    QuestionDirection,
     RetryAccepted,
     ResumeProfile,
+    VerificationItem,
     normalize_profile,
     ProjectReport,
 )
 from app.services import storage
-from app.services.tasks import retry_task, run_preparation_tasks
+from app.services.tasks import retry_task, run_confirmation_tasks, run_preparation_tasks
 
 log = get_logger(__name__)
 
 router = APIRouter(prefix="/interviews", tags=["面试"])
 
-# P1 可重试的任务；research / init 随 P2、report 随 P4 加入
-RETRYABLE_TASKS = ("parse", "analysis")
+# 可重试任务：parse/analysis 限 preparing；research/init 限 initializing/ready；report 随 P4
+RETRYABLE_TASKS = ("parse", "analysis", "research", "init")
+_RETRY_ALLOWED_STATES: dict[str, tuple[str, ...]] = {
+    "parse": ("preparing",),
+    "analysis": ("preparing",),
+    "research": ("initializing", "ready"),
+    "init": ("initializing", "ready"),
+}
 
 
 @router.post("", response_model=InterviewCreated, status_code=202)
@@ -120,15 +130,15 @@ def get_interview(
 @router.put("/{interview_id}/profile", response_model=InterviewDetail)
 def confirm_profile(
     body: ProfileConfirmRequest,
+    background_tasks: BackgroundTasks,
     interview: Interview = Depends(get_owned_interview),
     db: Session = Depends(get_db),
 ) -> InterviewDetail:
     """确认画像与面试配置（Plan §6.1 ②）。
 
-    保存用户修改后的 D1 与 config，状态 → initializing。
-    P2 在此派发「面试官初始化 + 联网核验」两个后台任务；
-    P1 阶段两者尚不可用，状态停留在 initializing（init/research 保持 pending），
-    准备页据实展示。
+    保存用户修改后的 D1 与 config，状态 → initializing，后台并行：
+      * 面试官初始化（第一批）：D4 + 第 1、2、3、5 阶段方向 → ready；
+      * 联网核验：D3 → 完成后追加第 4 阶段方向（核验不阻塞开始）。
     """
     if interview.status != "awaiting_confirm":
         raise AppError(
@@ -145,6 +155,9 @@ def confirm_profile(
     db.commit()
     db.refresh(interview)
     log.info("画像已确认：interview_id=%s config=%s", interview.id, body.config.model_dump())
+
+    # 后台：面试官初始化 ∥ 联网核验（Plan §6.1 ②）
+    background_tasks.add_task(run_confirmation_tasks, interview.id)
     return _detail(interview)
 
 
@@ -155,18 +168,18 @@ def retry_interview_task(
     interview: Interview = Depends(get_owned_interview),
     db: Session = Depends(get_db),
 ) -> RetryAccepted:
-    """重试失败的后台任务（Plan §6.7 / §7）：P1 支持 parse / analysis。"""
+    """重试失败的后台任务（Plan §6.7 / §7）：parse / analysis / research / init。"""
     if task not in RETRYABLE_TASKS:
         raise AppError(
             PARAM_INVALID,
             f"不支持的任务类型 {task!r}（当前支持：{' / '.join(RETRYABLE_TASKS)}）",
             status=400,
         )
-    if interview.status != "preparing":
+    if interview.status not in _RETRY_ALLOWED_STATES[task]:
         raise AppError(
             STATE_INVALID,
-            "当前状态不允许重试任务",
-            detail={"status": interview.status},
+            "当前状态不允许重试该任务",
+            detail={"status": interview.status, "task": task},
             status=422,
         )
     if getattr(interview, f"{task}_status") != "failed":
@@ -251,9 +264,17 @@ def _detail(iv: Interview) -> InterviewDetail:
             if iv.project_reports
             else None
         ),
-        verification_items=iv.verification_items,
-        persona=iv.persona,
-        directions=iv.directions,
+        verification_items=(
+            [VerificationItem.model_validate(i) for i in iv.verification_items]
+            if iv.verification_items
+            else None
+        ),
+        persona=Persona.model_validate(iv.persona) if iv.persona else None,
+        directions=(
+            [QuestionDirection.model_validate(d) for d in iv.directions]
+            if iv.directions
+            else None
+        ),
         config=InterviewConfig.model_validate(iv.config) if iv.config else None,
         warnings=iv.warnings,
         total_score=float(iv.total_score) if iv.total_score is not None else None,

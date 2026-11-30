@@ -7,7 +7,7 @@ FastAPI 接口返回 202 之后，业务任务通过 ``BackgroundTasks`` 在进�
   * ``task_session``         —— 任务专用会话（运行时取 ``db.SessionLocal``，测试可替换）
   * ``add_warning``          —— interviews.warnings 的并发安全追加（SELECT ... FOR UPDATE）
   * ``advance_after_preparation`` —— 解析+分析都完成后置 awaiting_confirm（Plan §6.1 ①）
-  * ``run_preparation_tasks`` / ``retry_task`` —— 派发入口（API 层调用）
+  * ``run_preparation_tasks`` / ``run_confirmation_tasks`` / ``retry_task`` —— 派发入口（API 层调用）
   * ``reset_zombie_tasks``   —— 启动时复位僵死任务（main.py lifespan 调用）
 
 隐私纪律：日志只记 interview_id 与长度，不记简历内容。
@@ -127,21 +127,44 @@ def run_preparation_tasks(interview_id: int) -> None:
     advance_after_preparation(interview_id)
 
 
+def run_confirmation_tasks(interview_id: int) -> None:
+    """PUT /interviews/{id}/profile 的后台任务（Plan §6.1 ②）：
+    面试官初始化（第一批）∥ 联网核验；核验完成后追加第二批方向。
+    初始化完成即置 ready，核验不阻塞开始面试。"""
+    from app.services.interviewer_init import run_init
+    from app.services.research import run_research
+
+    _run_parallel(
+        lambda: run_init(interview_id),
+        lambda: run_research(interview_id),
+    )
+
+
 def retry_task(interview_id: int, task: str) -> None:
-    """POST /interviews/{id}/retry/{task} 的后台任务（P1 只支持 parse / analysis）。"""
+    """POST /interviews/{id}/retry/{task} 的后台任务。
+
+    P2 支持 parse / analysis / research / init；report 随 P4 落地。
+    """
     if task == "parse":
         from app.services.resume_parser import run_parse
 
-        runner: Callable[[], None] = lambda: run_parse(interview_id)
+        run_parse(interview_id)
+        advance_after_preparation(interview_id)
     elif task == "analysis":
         from app.services.project_analysis import run_analysis
 
-        runner = lambda: run_analysis(interview_id)
-    else:  # research / init / report 随 P2/P4 落地
+        run_analysis(interview_id)
+        advance_after_preparation(interview_id)
+    elif task == "research":
+        from app.services.research import run_research
+
+        run_research(interview_id)
+    elif task == "init":
+        from app.services.interviewer_init import run_init
+
+        run_init(interview_id)
+    else:  # report 随 P4 落地
         log.warning("重试了未实现的任务类型：%s（interview_id=%s）", task, interview_id)
-        return
-    runner()
-    advance_after_preparation(interview_id)
 
 
 def _run_parallel(*fns: Callable[[], None]) -> None:

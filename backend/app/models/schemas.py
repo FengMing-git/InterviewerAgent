@@ -1,7 +1,8 @@
 """Pydantic 数据契约（Plan §5）。
 
-P0：认证与个人资料；P1 起补 D1 画像 / D2 项目分析报告与面试接口模型；
-D3～D5、报告等结构随 P2～P4 里程碑补齐，字段命名与 SRS 表 3-3-2 对齐。
+P0：认证与个人资料；P1：D1 画像 / D2 项目分析报告与面试接口模型；
+P2：D3 核验条目 / D4 人设 / D5 提问方向；报告结构随 P4 补齐，
+字段命名与 SRS 表 3-3-2 对齐。
 """
 
 from __future__ import annotations
@@ -201,6 +202,71 @@ class ProjectReport(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
+# D3 核验条目（存 interviews.verification_items 列表；id 入库前统一编号 C-001..）
+# --------------------------------------------------------------------------- #
+VerificationStatus = Literal["verified", "contradicted", "suspicious", "unverifiable"]
+RiskLevel = Literal["low", "medium", "high"]
+
+
+class Evidence(BaseModel):
+    """evidence[{url, title, snippet}]；url 必须属于来源白名单（Plan §6.2）。"""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    url: str
+    title: str | None = None
+    snippet: str | None = None
+
+
+class VerificationItem(BaseModel):
+    """D3 单条核验结论。访问不到的来源归 unverifiable，原因写 note。"""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    id: str = Field(default="", description="证据编号 C-001..（入库前由代码赋值）")
+    claim: str
+    status: VerificationStatus
+    evidence: list[Evidence] = Field(default_factory=list)
+    note: str | None = None
+    risk_level: RiskLevel = "low"
+
+
+# --------------------------------------------------------------------------- #
+# D4 面试官人设（存 interviews.persona）
+# --------------------------------------------------------------------------- #
+class Persona(BaseModel):
+    """D4：name/opening 由 LLM 生成；style/difficulty/position 由代码从 config 填充。"""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str
+    style: str
+    difficulty: Literal[1, 2, 3] = 2
+    position: str
+    opening: str = Field(description="开场白，≤300 字纯文本")
+
+
+# --------------------------------------------------------------------------- #
+# D5 提问方向（存 interviews.directions 列表；含运行时字段，Plan §5）
+# --------------------------------------------------------------------------- #
+DirectionState = Literal["pending", "active", "done"]
+
+
+class QuestionDirection(BaseModel):
+    """D5 单条提问方向；id 统一编号 Q-001..，运行时字段由状态机维护（P3）。"""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    id: str = Field(default="", description="方向编号 Q-001..（入库前由代码赋值）")
+    stage: Literal[1, 2, 3, 4, 5]
+    topic: str
+    evidence_ids: list[str] = Field(default_factory=list, description="C-xxx / F-xxx")
+    priority: Literal[1, 2, 3] = 2
+    state: DirectionState = "pending"
+    followups_used: int = 0
+
+
+# --------------------------------------------------------------------------- #
 # 面试接口（api/interviews.py）
 # --------------------------------------------------------------------------- #
 # SRS I4：人设风格为枚举；难度 1~3 整数；岗位如 后端/前端/算法
@@ -251,9 +317,9 @@ class InterviewDetail(BaseModel):
     repo_urls: list[str] | None = None
     profile: ResumeProfile | None = None
     project_reports: list[ProjectReport] | None = None
-    verification_items: list[dict] | None = None  # D3（P2）
-    persona: dict | None = None  # D4（P2）
-    directions: list[dict] | None = None  # D5（P2）
+    verification_items: list[VerificationItem] | None = None  # D3
+    persona: Persona | None = None  # D4
+    directions: list[QuestionDirection] | None = None  # D5（含运行时字段）
     config: InterviewConfig | None = None
     warnings: list[dict] | None = None
     total_score: float | None = None

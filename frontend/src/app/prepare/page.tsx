@@ -4,7 +4,8 @@
  * 准备页（Plan §8 /prepare?id=，三步向导）：
  *   第 1 步：轮询解析 / 项目分析任务状态（失败可重试），完成后展示项目分析报告；
  *   第 2 步：编辑画像（D1）与面试配置，确认后提交（PUT /profile）；
- *   第 3 步：面试官初始化与联网核验（P2 里程碑开放），当前显示占位说明。
+ *   第 3 步（P2）：面试官初始化与联网核验进度、人设与提问方向（D4/D5）、
+ *   核验条目（D3，状态徽标 + 来源链接）；开始面试按钮随 P3 开放。
  *
  * 静态导出无服务端路由：id 从查询参数读取（useSearchParams + Suspense）。
  */
@@ -30,9 +31,13 @@ import { api, getToken } from "@/lib/api";
 import type {
   InterviewConfig,
   InterviewDetail,
+  Persona,
   ProjectReport,
+  QuestionDirection,
   ResumeProfile,
   TaskStatus,
+  VerificationItem,
+  VerificationStatus,
 } from "@/types/api";
 
 const POLL_INTERVAL_MS = 2000;
@@ -52,9 +57,17 @@ export default function PreparePage() {
 }
 
 function needsPoll(detail: InterviewDetail | null): boolean {
-  if (!detail || detail.status !== "preparing") return false;
+  if (!detail) return false;
   const busy = (s: TaskStatus) => s === "pending" || s === "running";
-  return busy(detail.parse_status) || busy(detail.analysis_status);
+  if (detail.status === "preparing") {
+    return busy(detail.parse_status) || busy(detail.analysis_status);
+  }
+  // P2：初始化与核验并行；ready 后核验可能仍在进行（不阻塞开始）
+  if (detail.status === "initializing") {
+    return busy(detail.init_status) || busy(detail.research_status);
+  }
+  if (detail.status === "ready") return busy(detail.research_status);
+  return false;
 }
 
 function PrepareWizard() {
@@ -174,6 +187,8 @@ function PrepareWizard() {
           />
         ) : null}
 
+        {step >= 3 && <InitSection detail={detail} />}
+
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
       </div>
     </main>
@@ -233,18 +248,27 @@ function TaskPanel({
   retrying: string | null;
   onRetry: (task: string) => void;
 }) {
+  const confirmed = detail.status !== "preparing" && detail.status !== "awaiting_confirm";
   const tasks: Array<{ key: string; status: TaskStatus }> = [
     { key: "parse", status: detail.parse_status },
     { key: "analysis", status: detail.analysis_status },
+    ...(confirmed
+      ? [
+          { key: "init", status: detail.init_status },
+          { key: "research", status: detail.research_status },
+        ]
+      : []),
   ];
   const warnings = detail.warnings ?? [];
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>解析进度</CardTitle>
+        <CardTitle>{confirmed ? "任务进度" : "解析进度"}</CardTitle>
         <CardDescription>
-          简历解析与项目分析并行执行，完成后进入第 2 步确认画像
+          {confirmed
+            ? "面试官初始化与联网核验并行执行；初始化完成即可开始面试，核验不阻塞"
+            : "简历解析与项目分析并行执行，完成后进入第 2 步确认画像"}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -690,11 +714,9 @@ function ProfileEditor({
         </CardContent>
       ) : (
         <CardContent className="pt-0">
-          <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-            画像已确认并保存。面试官初始化与联网核验将在下一个版本开放
-            （当前任务状态：初始化 {detail.init_status === "pending" ? "待启动" : detail.init_status}
-            、核验 {detail.research_status === "pending" ? "待启动" : detail.research_status}）。
-          </div>
+          <p className="text-sm text-muted-foreground">
+            画像已确认并保存，初始化与核验进度见上方任务面板。
+          </p>
         </CardContent>
       )}
     </Card>
@@ -708,6 +730,226 @@ function ProfileEditor({
       return { ...prev, projects };
     });
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 第 3 步（P2）：初始化结果 + 核验条目 + 开始入口                              */
+/* -------------------------------------------------------------------------- */
+const STAGE_NAMES: Record<number, string> = {
+  1: "开场",
+  2: "项目深挖",
+  3: "原理追问",
+  4: "挑战提问",
+  5: "收尾",
+};
+
+const DIFFICULTY_LABELS: Record<number, string> = { 1: "基础", 2: "进阶", 3: "挑战" };
+
+function InitSection({ detail }: { detail: InterviewDetail }) {
+  return (
+    <>
+      <PersonaCard persona={detail.persona} />
+      <DirectionsSection detail={detail} />
+      <VerificationSection detail={detail} />
+      <StartPanel detail={detail} />
+    </>
+  );
+}
+
+function PersonaCard({ persona }: { persona: Persona | null }) {
+  if (!persona) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>面试官人设</CardTitle>
+        <CardDescription>由画像与面试配置生成，开场白将在面试开始时使用</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-base font-semibold">{persona.name}</span>
+          <Badge variant="secondary">{persona.style}</Badge>
+          <Badge variant="info">难度 · {DIFFICULTY_LABELS[persona.difficulty] ?? persona.difficulty}</Badge>
+          <Badge variant="outline">{persona.position}</Badge>
+        </div>
+        <p className="rounded-lg bg-muted/50 p-3 text-sm leading-relaxed text-foreground/90">
+          {persona.opening}
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function DirectionsSection({ detail }: { detail: InterviewDetail }) {
+  const directions = detail.directions;
+  if (!directions?.length) return null;
+  const researchBusy =
+    detail.research_status === "pending" || detail.research_status === "running";
+  const researchSettled =
+    detail.research_status === "done" || detail.research_status === "partial";
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>提问方向</CardTitle>
+        <CardDescription>
+          按面试阶段组织；每条方向都引用可核验证据（F-xxx 来自项目分析，C-xxx 来自联网核验）
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {[1, 2, 3, 4, 5].map((stage) => {
+          const items = directions.filter((d) => d.stage === stage);
+          if (items.length === 0) {
+            if (stage === 4 && researchBusy) {
+              return (
+                <p key={stage} className="text-xs text-muted-foreground">
+                  第 4 阶段（挑战提问）方向将在联网核验完成后追加……
+                </p>
+              );
+            }
+            if (stage === 4 && researchSettled) {
+              return (
+                <p key={stage} className="text-xs text-muted-foreground">
+                  核验未发现需要挑战追问的条目，面试时将跳过第 4 阶段。
+                </p>
+              );
+            }
+            return null;
+          }
+          return (
+            <section key={stage}>
+              <p className="text-xs font-medium text-muted-foreground">
+                第 {stage} 阶段 · {STAGE_NAMES[stage]}
+              </p>
+              <ul className="mt-1.5 space-y-1.5">
+                {items.map((d) => (
+                  <DirectionRow key={d.id} direction={d} />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
+
+function DirectionRow({ direction }: { direction: QuestionDirection }) {
+  return (
+    <li className="flex items-start gap-2 rounded-lg border p-2.5 text-sm">
+      <Badge variant="muted" className="mt-0.5 shrink-0 font-mono text-[10px]">
+        {direction.id}
+      </Badge>
+      <span className="flex-1">{direction.topic}</span>
+      <span className="flex shrink-0 flex-wrap justify-end gap-1">
+        {direction.evidence_ids.map((id) => (
+          <Badge
+            key={id}
+            variant={id.startsWith("C-") ? "warning" : "info"}
+            className="font-mono text-[10px]"
+          >
+            {id}
+          </Badge>
+        ))}
+        {direction.priority === 1 && <Badge variant="outline">重点</Badge>}
+      </span>
+    </li>
+  );
+}
+
+const VERIFY_STATUS_META: Record<VerificationStatus, { label: string; variant: "success" | "destructive" | "warning" | "muted" }> = {
+  verified: { label: "已核实", variant: "success" },
+  contradicted: { label: "存在矛盾", variant: "destructive" },
+  suspicious: { label: "有疑点", variant: "warning" },
+  unverifiable: { label: "无法核验", variant: "muted" },
+};
+
+function VerificationSection({ detail }: { detail: InterviewDetail }) {
+  const items = detail.verification_items ?? [];
+  const status = detail.research_status;
+  if (items.length === 0 && status !== "failed") return null;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>联网背景核验</CardTitle>
+        <CardDescription>
+          基于公开信息的核验结论，仅供面试提问参考；存在矛盾或疑点的条目将在第 4 阶段追问
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {status === "failed" && items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            核验未产出条目，可在上方任务面板重试。
+          </p>
+        ) : (
+          items.map((item) => <VerificationRow key={item.id} item={item} />)
+        )}
+        {status === "partial" && (
+          <p className="text-xs text-muted-foreground">
+            核验部分完成（超时或达到调用上限），已保留现有条目。
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function VerificationRow({ item }: { item: VerificationItem }) {
+  const meta = VERIFY_STATUS_META[item.status] ?? { label: item.status, variant: "muted" as const };
+  return (
+    <div className="rounded-lg border p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="muted" className="shrink-0 font-mono text-[10px]">
+          {item.id}
+        </Badge>
+        <span className="flex-1 font-medium">{item.claim}</span>
+        <Badge variant={meta.variant}>{meta.label}</Badge>
+        {item.risk_level === "high" && <Badge variant="destructive">高风险</Badge>}
+        {item.risk_level === "medium" && <Badge variant="warning">中风险</Badge>}
+      </div>
+      {item.note && (
+        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{item.note}</p>
+      )}
+      {item.evidence.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
+          {item.evidence.map((e, i) => (
+            <a
+              key={`${e.url}-${i}`}
+              href={e.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs text-muted-foreground underline-offset-2 hover:text-primary hover:underline"
+            >
+              {e.title || e.url.replace(/^https?:\/\//, "").slice(0, 48)}
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StartPanel({ detail }: { detail: InterviewDetail }) {
+  if (detail.status !== "ready") return null;
+  const researchBusy =
+    detail.research_status === "pending" || detail.research_status === "running";
+  return (
+    <Card className="border-primary/40">
+      <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+        <div className="text-sm">
+          <p className="font-medium text-primary">面试官已就绪</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {researchBusy
+              ? "联网核验仍在进行，不阻塞开始面试；核验完成后会追加挑战提问方向。"
+              : "初始化与核验均已结束，可以开始面试。"}
+          </p>
+        </div>
+        <Button disabled title="面试功能将在 P3 里程碑开放">
+          开始面试（即将开放）
+        </Button>
+      </CardContent>
+    </Card>
+  );
 }
 
 /* -------------------------------------------------------------------------- */

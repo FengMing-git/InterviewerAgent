@@ -17,10 +17,13 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass
 from typing import Any
 
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.outputs import LLMResult
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
@@ -79,6 +82,28 @@ class StructuredOutput:
     parsed: Any
     input_tokens: int
     output_tokens: int
+
+
+class TokenCounter(BaseCallbackHandler):
+    """回调式 token 用量累计（Plan §6.6）。
+
+    供 Agent 运行等拿不到最终消息的场景使用（如核验超时后线程仍在跑，
+    用量从回调实时累计，超时也能拿到已发生的部分）。线程安全。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.input_tokens = 0
+        self.output_tokens = 0
+
+    def on_llm_end(self, response: LLMResult, **_kwargs: Any) -> None:
+        for generations in response.generations:
+            for generation in generations:
+                message = getattr(generation, "message", None)
+                usage = getattr(message, "usage_metadata", None) or {}
+                with self._lock:
+                    self.input_tokens += int(usage.get("input_tokens") or 0)
+                    self.output_tokens += int(usage.get("output_tokens") or 0)
 
 
 def structured_generate(

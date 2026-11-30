@@ -37,7 +37,9 @@ LLM_TIMEOUT = 120.0  # 单次生成硬超时（秒）
 LLM_MAX_RETRIES = 2  # 调用失败重试次数
 HTTP_TIMEOUT = 10.0  # 外部 HTTP 单请求超时（秒），GitHub / 网页抓取
 RESEARCH_TIMEOUT = 120.0  # 联网核实整体硬超时（秒）→ 以已得证据落库，置 partial
-RESEARCH_MAX_TOOL_CALLS = 12  # ReAct 工具调用轮数上限（防失控）
+# ReAct 外部检索调用次数上限（防失控）。只计 github_* / web_search / web_fetch；
+# save_verification_item 是本地写入不消耗外部配额，不计入（否则 10~20 条目标不可达）
+RESEARCH_MAX_TOOL_CALLS = 12
 SQL_ECHO = False  # 打印 SQLAlchemy 生成的 SQL（排查建表/慢查询时改 True）
 
 # ── 安全与业务规则（Plan §9）──────────────────────────────────────────────
@@ -52,6 +54,17 @@ ANSWER_MAX_CHARS = 2000  # 候选人单条回答长度上限（字）
 QUESTION_MAX_CHARS = 300  # 面试官单条提问长度上限（字）
 ANSWER_VERIFY_MAX_TOOL_CALLS = 3  # 面试中核实（单轮）工具调用上限
 ZOMBIE_TASK_MINUTES = 5  # 后台任务僵死判定阈值（分钟），启动时复位
+
+# ── P2 核验与初始化（Plan §6.1 ② / §6.2）────────────────────────────────
+VERIFICATION_ITEMS_MAX = 20  # D3 核验条目最多保留条数
+VERIFICATION_ITEMS_TARGET = 10  # 提示词中的条目数量目标下限（目标 10~20 条）
+SEARCH_MAX_RESULTS = 5  # Tavily 单次搜索返回结果数
+WEB_FETCH_MAX_BYTES = 512 * 1024  # 网页抓取下载字节上限
+WEB_FETCH_MAX_CHARS = 6000  # 网页正文送入 LLM 的字符上限
+WEB_FETCH_MAX_REDIRECTS = 5  # 网页抓取重定向跳数上限（每跳都重新做内网校验）
+DIRECTIONS_STAGE2_MAX = 4  # 第 2 阶段（项目深挖）提问方向数上限
+DIRECTIONS_STAGE3_MAX = 3  # 第 3 阶段（原理追问）提问方向数上限
+DIRECTIONS_STAGE4_MAX = 4  # 第 4 阶段（挑战提问）提问方向数上限
 
 # ── P1 解析流水线裁剪参数（防止提示词/上下文爆掉）──────────────────────
 RESUME_TEXT_MAX_CHARS = 12000  # 简历原文送入 LLM 的字符上限（超出截断）

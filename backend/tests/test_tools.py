@@ -1,4 +1,8 @@
-"""GitHub 工具（agent/tools/github.py）测试：httpx MockTransport，无真实网络。"""
+"""外部工具（agent/tools/）测试：httpx MockTransport，无真实网络。
+
+GitHub（P1）+ Tavily 搜索与网页抓取（P2，含内网地址拒绝）。
+网页抓取测试用 IP 字面量地址，避免真实 DNS 查询。
+"""
 
 from __future__ import annotations
 
@@ -204,3 +208,163 @@ def test_json_body_sent_with_headers():
         gh._request("GET", "/user")
     assert seen.get("authorization") == "Bearer tok123"
     assert "intervieweragent" in seen.get("user-agent", "").lower()
+
+
+# --------------------------------------------------------------------------- #
+# Tavily 搜索（P2，agent/tools/search.py）
+# --------------------------------------------------------------------------- #
+from app.agent.tools.search import TavilySearchClient  # noqa: E402
+
+
+def _search_client(handler) -> TavilySearchClient:
+    return TavilySearchClient(api_key="tvly-test", transport=httpx.MockTransport(handler))
+
+
+def test_search_ok_normalizes_results():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/search"
+        assert request.headers["authorization"] == "Bearer tvly-test"
+        import json as _json
+        body = _json.loads(request.content)
+        assert body["query"] == "蓝桥杯 获奖公示"
+        return httpx.Response(200, json={"results": [
+            {"title": "公示", "url": "https://example.com/notice", "content": "名单" * 400, "score": 0.9},
+            {"title": "无地址", "content": "会被过滤"},
+        ]})
+
+    with _search_client(handler) as client:
+        result = client.search("蓝桥杯 获奖公示")
+    assert len(result["results"]) == 1
+    item = result["results"][0]
+    assert item["url"] == "https://example.com/notice"
+    assert len(item["content"]) <= 500  # 摘要截断
+
+
+def test_search_401_maps_42901():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"detail": "invalid key"})
+
+    with _search_client(handler) as client:
+        with pytest.raises(AppError) as exc_info:
+            client.search("x")
+    assert exc_info.value.code == 42901
+
+
+def test_search_429_maps_42901():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, text="rate limited")
+
+    with _search_client(handler) as client:
+        with pytest.raises(AppError) as exc_info:
+            client.search("x")
+    assert exc_info.value.code == 42901
+
+
+def test_search_timeout_maps_50401():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out")
+
+    with _search_client(handler) as client:
+        with pytest.raises(AppError) as exc_info:
+            client.search("x")
+    assert exc_info.value.code == 50401
+
+
+# --------------------------------------------------------------------------- #
+# 网页抓取（P2，agent/tools/web.py）
+# --------------------------------------------------------------------------- #
+from app.agent.tools.web import ensure_public_url, web_fetch  # noqa: E402
+from app.config import WEB_FETCH_MAX_CHARS  # noqa: E402
+
+PUBLIC_IP_URL = "https://93.184.216.34/page"  # IP 字面量，测试不发起真实 DNS
+
+_HTML = """<html><head><title>示例标题</title><script>var secret = 1;</script></head>
+<body><h1>标题一</h1><p>正文第一段</p>
+<table><tr><td>甲</td><td>乙</td></tr></table>
+<a href="/next">链接</a><a href="javascript:void(0)">坏链接</a></body></html>"""
+
+
+@pytest.mark.parametrize("url", [
+    "http://127.0.0.1:8000/x",
+    "http://localhost:8000/",
+    "http://10.0.0.1/",
+    "http://192.168.1.1/",
+    "http://172.16.0.1/",
+    "http://169.254.169.254/latest/meta-data/",  # 云元数据
+    "http://[::1]/",
+    "http://printer.local/",
+    "ftp://93.184.216.34/",
+    "not a url",
+])
+def test_web_fetch_rejects_internal_addresses(url: str):
+    with pytest.raises(AppError) as exc_info:
+        ensure_public_url(url)
+    assert exc_info.value.code in (40000, 40401)
+
+
+def test_web_fetch_extracts_text_and_links():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=_HTML, headers={"content-type": "text/html; charset=utf-8"})
+
+    result = web_fetch(PUBLIC_IP_URL, transport=httpx.MockTransport(handler))
+    assert result["url"] == PUBLIC_IP_URL
+    assert result["title"] == "示例标题"
+    assert "正文第一段" in result["text"]
+    assert "甲 | 乙" in result["text"]  # 表格单元格分隔保留
+    assert "secret" not in result["text"]  # script 被剔除
+    assert "https://93.184.216.34/next" in result["links"]  # 相对链接转绝对
+    assert all(not link.startswith("javascript:") for link in result["links"])
+
+
+def test_web_fetch_redirect_to_internal_rejected():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"location": "http://127.0.0.1/admin"})
+
+    with pytest.raises(AppError) as exc_info:
+        web_fetch(PUBLIC_IP_URL, transport=httpx.MockTransport(handler))
+    assert exc_info.value.code == 40000  # 每一跳都重新做内网校验
+
+
+def test_web_fetch_redirect_followed_to_public():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/page":
+            return httpx.Response(302, headers={"location": "/final"})
+        return httpx.Response(200, text="<p>终点正文</p>", headers={"content-type": "text/html"})
+
+    result = web_fetch(PUBLIC_IP_URL, transport=httpx.MockTransport(handler))
+    assert result["url"] == "https://93.184.216.34/final"
+    assert "终点正文" in result["text"]
+
+
+def test_web_fetch_non_text_content_rejected():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"\x00\x01", headers={"content-type": "application/octet-stream"})
+
+    with pytest.raises(AppError) as exc_info:
+        web_fetch(PUBLIC_IP_URL, transport=httpx.MockTransport(handler))
+    assert exc_info.value.code == 40000
+
+
+def test_web_fetch_truncates_long_text():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="长" * (WEB_FETCH_MAX_CHARS + 5000),
+                              headers={"content-type": "text/plain"})
+
+    result = web_fetch(PUBLIC_IP_URL, transport=httpx.MockTransport(handler))
+    assert len(result["text"]) <= WEB_FETCH_MAX_CHARS
+
+
+def test_web_fetch_404_and_timeout():
+    def handler_404(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, text="not found")
+
+    with pytest.raises(AppError) as exc_info:
+        web_fetch(PUBLIC_IP_URL, transport=httpx.MockTransport(handler_404))
+    assert exc_info.value.code == 40401
+
+    def handler_timeout(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("timed out")
+
+    with pytest.raises(AppError) as exc_info:
+        web_fetch(PUBLIC_IP_URL, transport=httpx.MockTransport(handler_timeout))
+    assert exc_info.value.code == 50401

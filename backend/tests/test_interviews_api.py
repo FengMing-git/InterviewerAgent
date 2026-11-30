@@ -94,8 +94,16 @@ def _stub_llm_analysis() -> GenericFakeChatModel:
 
 @pytest.fixture()
 def patched_backend(monkeypatch, tmp_path: Path):
-    """替换 LLM / GitHub / 落盘，返回收集器（记录写盘的文件名）。"""
+    """替换 LLM / GitHub / 落盘 / 确认后的后台派发，返回收集器。
+
+    saved：写盘的简历文件名；dispatched：确认画像后派发的 interview_id
+    （初始化/核验的服务逻辑在 test_interviewer_init / test_research_whitelist 里测，
+    API 层只验证派发，避免 TestClient 同步跑后台任务时发生真实 LLM 调用）。
+    """
+    from types import SimpleNamespace
+
     saved: list[Path] = []
+    dispatched: list[int] = []
 
     def fake_save(data: bytes, ext: str) -> str:
         path = tmp_path / f"resume-{len(saved)}{ext}"
@@ -118,7 +126,10 @@ def patched_backend(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(
         "app.services.project_analysis.default_client", lambda: StubGitHub()
     )
-    return saved
+    monkeypatch.setattr(
+        "app.api.interviews.run_confirmation_tasks", lambda iid: dispatched.append(iid)
+    )
+    return SimpleNamespace(saved=saved, dispatched=dispatched)
 
 
 def _sync(db) -> None:
@@ -148,7 +159,7 @@ def test_create_full_pipeline_to_awaiting_confirm(client, db, patched_backend):
     assert response.status_code == 202, response.text
     interview_id = response.json()["id"]
     assert response.json()["status"] == "preparing"
-    assert patched_backend and patched_backend[0].name.startswith("resume-")  # uuid 落盘，非原名
+    assert patched_backend.saved and patched_backend.saved[0].name.startswith("resume-")  # uuid 落盘，非原名
 
     # BackgroundTasks 已在响应后同步跑完 → 两任务完成，状态推进
     _sync(db)
@@ -248,6 +259,9 @@ def test_confirm_profile_saves_and_moves_to_initializing(client, db, patched_bac
     response = client.put(f"/api/v1/interviews/{interview_id}/profile", json=body, headers=headers)
     assert response.status_code == 422
     assert response.json()["code"] == 42202
+
+    # P2：确认后派发了「初始化 ∥ 核验」后台任务（只派发一次）
+    assert patched_backend.dispatched == [interview_id]
 
 
 def test_confirm_before_ready_rejected(client, db, patched_backend):
@@ -354,6 +368,45 @@ def test_end_to_end_flow_pages_data(client, db, patched_backend):
     detail = response.json()
     assert detail["status"] == "initializing"
     assert detail["profile"]["basic"]["name"] == "张三（已核对）"
-    # P1：init/research 尚未实现，保持 pending（P2 派发后变 running→done）
+    # 响应在后台任务执行前构建：init/research 仍为 pending（派发已记录，
+    # 服务逻辑由 test_interviewer_init / test_research_whitelist 覆盖）
     assert detail["init_status"] == "pending"
     assert detail["research_status"] == "pending"
+    assert patched_backend.dispatched == [interview_id]
+
+
+def test_retry_research_and_init_state_rules(client, db, patched_backend, monkeypatch):
+    """P2：research / init 可在 initializing/ready 状态重试；preparing 时拒绝。"""
+    headers = register_and_login(client, "retrier2")
+    interview_id = _create(client, headers).json()["id"]
+    _sync(db)
+    interview = db.get(Interview, interview_id)
+    interview.status = "ready"
+    interview.init_status = "done"
+    interview.research_status = "failed"
+    db.commit()
+
+    calls: list[str] = []
+    monkeypatch.setattr("app.services.research.run_research", lambda iid: calls.append("research"))
+    monkeypatch.setattr("app.services.interviewer_init.run_init", lambda iid: calls.append("init"))
+
+    # research 失败 → 可重试
+    response = client.post(f"/api/v1/interviews/{interview_id}/retry/research", headers=headers)
+    assert response.status_code == 202, response.text
+    assert calls == ["research"]
+
+    # init 未失败 → 42202
+    response = client.post(f"/api/v1/interviews/{interview_id}/retry/init", headers=headers)
+    assert response.status_code == 422 and response.json()["code"] == 42202
+
+    # init 失败后可重试；parse 在 ready 状态不允许重试
+    _sync(db)
+    interview = db.get(Interview, interview_id)
+    interview.init_status = "failed"
+    interview.research_status = "done"
+    db.commit()
+    response = client.post(f"/api/v1/interviews/{interview_id}/retry/init", headers=headers)
+    assert response.status_code == 202
+    assert calls == ["research", "init"]
+    response = client.post(f"/api/v1/interviews/{interview_id}/retry/parse", headers=headers)
+    assert response.status_code == 422 and response.json()["code"] == 42202

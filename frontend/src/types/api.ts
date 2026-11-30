@@ -4,7 +4,7 @@
  */
 
 // --------------------------------------------------------------------------- //
-// 面试准备流程（P1：D1 画像 / D2 项目分析报告 / 面试接口）
+// 面试准备流程（P1：D1/D2；P2：D3 核验条目 / D4 人设 / D5 提问方向）
 // --------------------------------------------------------------------------- //
 
 export type TaskStatus = "pending" | "running" | "done" | "partial" | "failed";
@@ -98,6 +98,51 @@ export interface InterviewConfig {
   position: string;
 }
 
+// --------------------------------------------------------------------------- //
+// D3 核验条目 / D4 人设 / D5 提问方向（P2）
+// --------------------------------------------------------------------------- //
+
+export type VerificationStatus = "verified" | "contradicted" | "suspicious" | "unverifiable";
+export type RiskLevel = "low" | "medium" | "high";
+
+export interface Evidence {
+  url: string;
+  title?: string | null;
+  snippet?: string | null;
+}
+
+/** D3 单条核验结论（id 为 C-001..） */
+export interface VerificationItem {
+  id: string;
+  claim: string;
+  status: VerificationStatus;
+  evidence: Evidence[];
+  note?: string | null;
+  risk_level: RiskLevel;
+}
+
+/** D4 面试官人设 */
+export interface Persona {
+  name: string;
+  style: string;
+  difficulty: number;
+  position: string;
+  opening: string;
+}
+
+export type DirectionState = "pending" | "active" | "done";
+
+/** D5 提问方向（id 为 Q-001..，含运行时字段） */
+export interface QuestionDirection {
+  id: string;
+  stage: 1 | 2 | 3 | 4 | 5;
+  topic: string;
+  evidence_ids: string[];
+  priority: 1 | 2 | 3;
+  state: DirectionState;
+  followups_used: number;
+}
+
 export interface WarningItem {
   task: string;
   message: string;
@@ -126,9 +171,9 @@ export interface InterviewDetail {
   repo_urls: string[] | null;
   profile: ResumeProfile | null;
   project_reports: ProjectReport[] | null;
-  verification_items: unknown[] | null;
-  persona: Record<string, unknown> | null;
-  directions: unknown[] | null;
+  verification_items: VerificationItem[] | null;
+  persona: Persona | null;
+  directions: QuestionDirection[] | null;
   config: InterviewConfig | null;
   warnings: WarningItem[] | null;
   total_score?: number | null;
