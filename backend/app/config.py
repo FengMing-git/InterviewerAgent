@@ -37,7 +37,9 @@ LLM_TIMEOUT = 120.0  # 单次生成硬超时（秒）
 LLM_MAX_RETRIES = 2  # 调用失败重试次数
 HTTP_TIMEOUT = 10.0  # 外部 HTTP 单请求超时（秒），GitHub / 网页抓取
 RESEARCH_TIMEOUT = 120.0  # 联网核实整体硬超时（秒）→ 以已得证据落库，置 partial
-RESEARCH_MAX_TOOL_CALLS = 12  # ReAct 工具调用轮数上限（防失控）
+# ReAct 外部检索调用次数上限（防失控）。只计 github_* / web_search / web_fetch；
+# save_verification_item 是本地写入不消耗外部配额，不计入（否则 10~20 条目标不可达）
+RESEARCH_MAX_TOOL_CALLS = 12
 SQL_ECHO = False  # 打印 SQLAlchemy 生成的 SQL（排查建表/慢查询时改 True）
 
 # ── 安全与业务规则（Plan §9）──────────────────────────────────────────────
@@ -52,6 +54,30 @@ ANSWER_MAX_CHARS = 2000  # 候选人单条回答长度上限（字）
 QUESTION_MAX_CHARS = 300  # 面试官单条提问长度上限（字）
 ANSWER_VERIFY_MAX_TOOL_CALLS = 3  # 面试中核实（单轮）工具调用上限
 ZOMBIE_TASK_MINUTES = 5  # 后台任务僵死判定阈值（分钟），启动时复位
+
+# ── P2 核验与初始化（Plan §6.1 ② / §6.2）────────────────────────────────
+VERIFICATION_ITEMS_MAX = 20  # D3 核验条目最多保留条数
+VERIFICATION_ITEMS_TARGET = 10  # 提示词中的条目数量目标下限（目标 10~20 条）
+SEARCH_MAX_RESULTS = 5  # Tavily 单次搜索返回结果数
+WEB_FETCH_MAX_BYTES = 512 * 1024  # 网页抓取下载字节上限
+WEB_FETCH_MAX_CHARS = 6000  # 网页正文送入 LLM 的字符上限
+WEB_FETCH_MAX_REDIRECTS = 5  # 网页抓取重定向跳数上限（每跳都重新做内网校验）
+DIRECTIONS_STAGE2_MAX = 4  # 第 2 阶段（项目深挖）提问方向数上限
+DIRECTIONS_STAGE3_MAX = 3  # 第 3 阶段（原理追问）提问方向数上限
+DIRECTIONS_STAGE4_MAX = 4  # 第 4 阶段（挑战提问）提问方向数上限
+
+# ── P1 解析流水线裁剪参数（防止提示词/上下文爆掉）──────────────────────
+RESUME_TEXT_MAX_CHARS = 12000  # 简历原文送入 LLM 的字符上限（超出截断）
+OCR_MAX_PAGES = 10  # 云端 OCR 最多上传前 10 页，限制成本与处理时间
+OCR_TIMEOUT = 180.0  # MCP 启动、识别及关闭的整体超时（秒）
+PADDLEOCR_MODEL = "PaddleOCR-VL-1.6"
+README_MAX_CHARS = 8000  # README 送入 LLM 的字符上限
+FILE_CONTENT_MAX_CHARS = 6000  # 单个关键文件送入 LLM 的字符上限
+TREE_MAX_ENTRIES = 500  # 目录树送入 LLM 的条目上限（超出按路径排序截断）
+KEY_FILES_MAX = 5  # 每个仓库挑选的关键文件数上限（Plan §6.1）
+FINDINGS_PER_REPO_MAX = 10  # 每个仓库 D2 findings 条数上限
+GITHUB_README_MAX_BYTES = 256 * 1024  # README 超过此大小时只摘要文件头
+GITHUB_FILE_MAX_BYTES = 512 * 1024  # 关键文件超过此大小时跳过不读
 # 报告五维权重（和为 1）；键名与 SRS 维度对应，报告页同款顺序
 # TODO(P4)：维度键名与 SRS 报告模板对齐后如有出入再调整
 SCORE_WEIGHTS = {
@@ -88,6 +114,8 @@ class Settings(BaseSettings):
     # ── 可选（缺失属于"优雅降级"，不是配置错误）────────────────────────────
     github_token: str = ""  # 不填则 GitHub 限流 60 次/h（§8 风险 1）
     http_proxy: str = ""
+    # 仅扫描件 OCR 需要；沿用 MCP 比较脚本的环境变量名
+    paddleocr_mcp_aistudio_access_token: str = ""
     # 默认值 = README 里那条 docker 起库命令，改过端口/密码才需要覆盖
     database_url: str = (
         "mysql+pymysql://root:ia123456@127.0.0.1:3306/intervieweragent?charset=utf8mb4"
