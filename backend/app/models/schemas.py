@@ -12,6 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.config import ANSWER_MAX_CHARS
+
 # 用户名规则（SRS）：4~32 位，字母、数字、下划线
 USERNAME_PATTERN = r"^[A-Za-z0-9_]{4,32}$"
 
@@ -313,6 +315,7 @@ class InterviewDetail(BaseModel):
     research_status: str
     init_status: str
     report_status: str
+    generating: bool
 
     repo_urls: list[str] | None = None
     profile: ResumeProfile | None = None
@@ -341,3 +344,38 @@ class RetryAccepted(BaseModel):
     id: int
     task: str
     status: str
+
+
+class AnswerRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    content: str = Field(min_length=1, max_length=ANSWER_MAX_CHARS)
+    client_msg_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    answer_duration_s: int | None = Field(default=None, ge=0, le=2_147_483_647)
+
+
+class AnswerVerification(BaseModel):
+    id: str
+    status: VerificationStatus
+    note: str
+    evidence: list[Evidence] = Field(default_factory=list)
+
+
+class MessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    seq: int
+    client_msg_id: str | None
+    role: Literal["interviewer", "candidate"]
+    stage: int | None
+    direction_id: str | None
+    content: str
+    original_content: str | None
+    corrected: Literal["none", "fixed", "fallback"]
+    is_followup: bool
+    evidence_ids: list[str] | None
+    verify_result: AnswerVerification | None
+    answer_duration_s: int | None
+    response_ms: int | None
+    created_at: datetime

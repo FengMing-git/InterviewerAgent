@@ -52,8 +52,8 @@ export default function HomePage() {
   }
 
   function hrefFor(interview: InterviewSummary): string {
-    return interview.status === "finished" || interview.status === "aborted"
-      ? `/report?id=${interview.id}`
+    return ["ready", "queued", "running", "finished", "aborted"].includes(interview.status)
+      ? `/interview?id=${interview.id}`
       : `/prepare?id=${interview.id}`;
   }
 

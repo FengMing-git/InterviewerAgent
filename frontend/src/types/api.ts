@@ -168,6 +168,7 @@ export interface InterviewDetail {
   research_status: TaskStatus;
   init_status: TaskStatus;
   report_status: TaskStatus;
+  generating: boolean;
   repo_urls: string[] | null;
   profile: ResumeProfile | null;
   project_reports: ProjectReport[] | null;
@@ -196,6 +197,37 @@ export interface RetryAccepted {
   id: number;
   task: string;
   status: InterviewStatus;
+}
+
+export interface AnswerRequest {
+  content: string;
+  client_msg_id: string;
+  answer_duration_s?: number;
+}
+
+export interface AnswerVerification {
+  id: string;
+  status: VerificationStatus;
+  note: string;
+  evidence: Evidence[];
+}
+
+export interface InterviewMessage {
+  id: number;
+  seq: number;
+  client_msg_id: string | null;
+  role: "interviewer" | "candidate";
+  stage: number | null;
+  direction_id: string | null;
+  content: string;
+  original_content: string | null;
+  corrected: "none" | "fixed" | "fallback";
+  is_followup: boolean;
+  evidence_ids: string[] | null;
+  verify_result: AnswerVerification | null;
+  answer_duration_s: number | null;
+  response_ms: number | null;
+  created_at: string;
 }
 
 export interface TokenResponse {

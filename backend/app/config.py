@@ -53,6 +53,7 @@ MAX_FOLLOWUPS = {1: 0, 2: 1, 3: 2}  # 按难度档位（1-3）的每个方向追
 ANSWER_MAX_CHARS = 2000  # 候选人单条回答长度上限（字）
 QUESTION_MAX_CHARS = 300  # 面试官单条提问长度上限（字）
 ANSWER_VERIFY_MAX_TOOL_CALLS = 3  # 面试中核实（单轮）工具调用上限
+ANSWER_VERIFY_TIMEOUT = 10.0  # 面试中核实整体时限（秒）
 ZOMBIE_TASK_MINUTES = 5  # 后台任务僵死判定阈值（分钟），启动时复位
 
 # ── P2 核验与初始化（Plan §6.1 ② / §6.2）────────────────────────────────

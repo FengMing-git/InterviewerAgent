@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from starlette.staticfiles import StaticFiles
 
-from app.api import auth, health, interviews, users
+from app.api import auth, health, interviews, stream, users
 from app.config import settings
 from app.core.db import SessionLocal, engine
 from app.core.errors import NOT_FOUND, AppError, register_exception_handlers
@@ -66,6 +66,7 @@ def create_app() -> FastAPI:
     api.include_router(auth.router)
     api.include_router(users.router)
     api.include_router(interviews.router)
+    api.include_router(stream.router)
     app.include_router(api)
 
     _mount_spa(app)
@@ -95,10 +96,11 @@ def _mount_spa(app: FastAPI) -> None:
         if full_path.startswith(("api/", "_next/")):
             raise AppError(NOT_FOUND, "接口或资源不存在", status=404)
         if full_path:
-            candidate = (static_dir / full_path).resolve()
-            # 只放行 static 目录内的真实文件（防目录穿越）
-            if candidate.is_file() and candidate.is_relative_to(root):
-                return FileResponse(candidate)
+            # 静态导出将 /interview 写成 interview.html，刷新时优先直出对应页面。
+            for name in (full_path, f"{full_path.rstrip('/')}.html"):
+                candidate = (static_dir / name).resolve()
+                if candidate.is_relative_to(root) and candidate.is_file():
+                    return FileResponse(candidate)
         return FileResponse(index)
 
     log.info("静态托管已启用：%s（SPA fallback → index.html）", static_dir)
