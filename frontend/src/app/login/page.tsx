@@ -15,10 +15,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { api, setToken } from "@/lib/api";
+import { useRegistrationEnabled } from "@/lib/registration";
 import type { LoginRequest, TokenResponse } from "@/types/api";
 
 export default function LoginPage() {
   const router = useRouter();
+  const registrationEnabled = useRegistrationEnabled();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -83,12 +85,18 @@ export default function LoginPage() {
             <Button type="submit" className="w-full" disabled={submitting}>
               {submitting ? "登录中……" : "登录"}
             </Button>
-            <p className="text-sm text-muted-foreground">
-              还没有账号？{" "}
-              <Link href="/register" className="text-primary underline-offset-4 hover:underline">
-                注册一个
-              </Link>
-            </p>
+            {registrationEnabled === true ? (
+              <p className="text-sm text-muted-foreground">
+                还没有账号？{" "}
+                <Link href="/register" className="text-primary underline-offset-4 hover:underline">
+                  注册一个
+                </Link>
+              </p>
+            ) : registrationEnabled === false ? (
+              <p className="text-sm text-muted-foreground">
+                暂未开放注册，请联系管理员获取测试账号。
+              </p>
+            ) : null}
           </CardFooter>
         </form>
       </Card>

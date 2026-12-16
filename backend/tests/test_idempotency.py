@@ -16,7 +16,7 @@ from conftest import register_and_login
 
 
 @pytest.fixture
-def room(db):
+def room(db, open_registration):
     app = create_app()
 
     def request_db():
@@ -59,6 +59,13 @@ def _reply(client, headers, path, seq):
 
 def test_five_stages_and_idempotent_replay(room, monkeypatch):
     client, headers, path = room
+    dispatched, completed = [], Event()
+
+    def record_report(interview_id):
+        dispatched.append(interview_id)
+        completed.set()
+
+    monkeypatch.setattr("app.api.stream.run_report", record_report)
     llms = {"question": _model(
         {"text": "缓存怎样实现？", "evidence_ids": ["F-001"]},
         {"text": "缓存如何失效？", "evidence_ids": ["F-001"]},
@@ -74,6 +81,7 @@ def test_five_stages_and_idempotent_replay(room, monkeypatch):
         assert next(d["stage"] for e, d in events if e == "stage") == min(index + 1, 5)
         assert events[-1][1]["interview_status"] == ("finished" if index == 5 else "running")
         assert _events(_reply(client, headers, path, index))[-1] == events[-1]
+    assert completed.wait(3) and dispatched == [int(path.split("/")[-1])]
     messages = client.get(f"{path}/messages?after_seq=4", headers=headers).json()
     assert [m["seq"] for m in messages] == list(range(5, 12))
     challenge = next(m for m in messages if m["role"] == "interviewer" and m["stage"] == 4)

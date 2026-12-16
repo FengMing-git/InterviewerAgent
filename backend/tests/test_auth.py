@@ -5,6 +5,13 @@
 
 from __future__ import annotations
 
+from fastapi.testclient import TestClient
+
+from app.config import settings
+from app.core.db import get_db
+from app.core.errors import REGISTRATION_CLOSED
+from app.main import create_app
+
 
 def _register(client, username="alice", password="password123", display_name=None):
     return client.post(
@@ -17,7 +24,26 @@ def _auth_header(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
+def test_registration_closed_without_db(monkeypatch):
+    monkeypatch.setattr(settings, "registration_enabled", False)
+    app = create_app()
+
+    def fail_if_db_requested():
+        raise AssertionError("关闭注册时不应访问数据库")
+
+    app.dependency_overrides[get_db] = fail_if_db_requested
+    client = TestClient(app)
+    status = client.get("/api/v1/auth/registration-status")
+    assert status.json() == {"enabled": False}
+    assert status.headers["Cache-Control"] == "no-store"
+
+    response = _register(client)
+    assert response.status_code == 403
+    assert response.json()["code"] == REGISTRATION_CLOSED
+
+
 def test_register_returns_token(client):
+    assert client.get("/api/v1/auth/registration-status").json() == {"enabled": True}
     r = _register(client, display_name="Alice")
     assert r.status_code == 201, r.text
     body = r.json()
@@ -41,8 +67,9 @@ def test_register_validation_error(client):
     assert r.json()["code"] == 40000
 
 
-def test_login_success_and_wrong_password(client):
+def test_login_success_and_wrong_password(client, monkeypatch):
     _register(client, username="carol", password="password123")
+    monkeypatch.setattr(settings, "registration_enabled", False)
 
     ok = client.post(
         "/api/v1/auth/login", json={"username": "carol", "password": "password123"}

@@ -44,13 +44,13 @@ log = get_logger(__name__)
 
 router = APIRouter(prefix="/interviews", tags=["面试"])
 
-# 可重试任务：parse/analysis 限 preparing；research/init 限 initializing/ready；report 随 P4
-RETRYABLE_TASKS = ("parse", "analysis", "research", "init")
+# 可重试任务与对应的面试状态
 _RETRY_ALLOWED_STATES: dict[str, tuple[str, ...]] = {
     "parse": ("preparing",),
     "analysis": ("preparing",),
     "research": ("initializing", "ready"),
     "init": ("initializing", "ready"),
+    "report": ("finished",),
 }
 
 
@@ -169,13 +169,15 @@ def retry_interview_task(
     interview: Interview = Depends(get_owned_interview),
     db: Session = Depends(get_db),
 ) -> RetryAccepted:
-    """重试失败的后台任务（Plan §6.7 / §7）：parse / analysis / research / init。"""
-    if task not in RETRYABLE_TASKS:
+    """重试失败的后台任务（Plan §6.7 / §7）。"""
+    if task not in _RETRY_ALLOWED_STATES:
         raise AppError(
             PARAM_INVALID,
-            f"不支持的任务类型 {task!r}（当前支持：{' / '.join(RETRYABLE_TASKS)}）",
+            f"不支持的任务类型 {task!r}（当前支持：{' / '.join(_RETRY_ALLOWED_STATES)}）",
             status=400,
         )
+    if task == "report":
+        interview = lock_interview(db, interview.id)
     if interview.status not in _RETRY_ALLOWED_STATES[task]:
         raise AppError(
             STATE_INVALID,
@@ -190,6 +192,9 @@ def retry_interview_task(
             status=422,
         )
 
+    if task == "report":
+        interview.report_status = "pending"
+        db.commit()
     background_tasks.add_task(retry_task, interview.id, task)
     log.info("重试任务：interview_id=%s task=%s", interview.id, task)
     return RetryAccepted(id=interview.id, task=task, status=interview.status)

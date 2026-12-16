@@ -105,7 +105,14 @@ def db(db_engine, monkeypatch) -> Session:
 
 
 @pytest.fixture()
-def client(db: Session) -> TestClient:
+def open_registration(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "registration_enabled", True)
+
+
+@pytest.fixture()
+def client(db: Session, open_registration) -> TestClient:
     """TestClient，把 get_db 覆盖到测试库会话。
 
     不用 `with TestClient(...)`：避免触发 lifespan 里的 create_all（那会

@@ -10,7 +10,7 @@ import type { InterviewSummary } from "@/types/api";
 
 /**
  * 首页：历史面试列表（状态 / 得分 / 时间）+ 新建入口。
- * 点击未结束的面试进入准备页；已结束的进入报告页（P4 里程碑开放）。
+ * 已结束的面试可查看评估报告和回放。
  */
 export default function HomePage() {
   const router = useRouter();
@@ -52,7 +52,9 @@ export default function HomePage() {
   }
 
   function hrefFor(interview: InterviewSummary): string {
-    return ["ready", "queued", "running", "finished", "aborted"].includes(interview.status)
+    if (interview.status === "finished") return `/report?id=${interview.id}`;
+    if (interview.status === "aborted") return `/replay?id=${interview.id}`;
+    return ["ready", "queued", "running"].includes(interview.status)
       ? `/interview?id=${interview.id}`
       : `/prepare?id=${interview.id}`;
   }
@@ -100,7 +102,7 @@ export default function HomePage() {
               <li key={interview.id} className="flex items-center gap-3 px-4 py-3">
                 <Link
                   href={hrefFor(interview)}
-                  className="flex flex-1 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
                   <span className="text-sm tabular-nums text-muted-foreground">
                     #{interview.id}
@@ -117,7 +119,11 @@ export default function HomePage() {
                   <span className="ml-auto text-xs text-muted-foreground">
                     {new Date(interview.created_at).toLocaleString("zh-CN", { hour12: false })}
                   </span>
+                  {interview.status === "finished" && <span className="text-sm font-medium">查看报告</span>}
                 </Link>
+                {interview.status === "finished" && (
+                  <Button asChild size="sm" variant="outline"><Link href={`/replay?id=${interview.id}`}>回放</Link></Button>
+                )}
                 <Button
                   variant="ghost"
                   size="icon-sm"

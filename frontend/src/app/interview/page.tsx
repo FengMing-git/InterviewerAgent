@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { type FormEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { InterviewRoute } from "@/components/interview-route";
+import { STAGES, evidenceIndex } from "@/lib/interview";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { InterviewStatusBadge } from "@/components/status-badge";
@@ -10,20 +12,12 @@ import { api } from "@/lib/api";
 import { postStream } from "@/lib/sse";
 import type { AnswerRequest, InterviewDetail, InterviewMessage } from "@/types/api";
 
-const STAGES = ["开场", "项目深挖", "原理追问", "挑战提问", "收尾"];
-
 export default function InterviewPage() {
-  return <Suspense fallback={<p className="p-6">加载面试中……</p>}><InterviewRoute /></Suspense>;
-}
-
-function InterviewRoute() {
-  const id = useSearchParams().get("id");
-  return id && /^[1-9]\d*$/.test(id)
-    ? <InterviewRoom key={id} id={id} />
-    : <p className="p-6">面试编号无效。<Link href="/">返回首页</Link></p>;
+  return <InterviewRoute component={InterviewRoom} />;
 }
 
 function InterviewRoom({ id }: { id: string }) {
+  const router = useRouter();
   const path = `/interviews/${id}`;
   const [detail, setDetail] = useState<InterviewDetail | null>(null);
   const [messages, setMessages] = useState<InterviewMessage[]>([]);
@@ -78,11 +72,14 @@ function InterviewRoom({ id }: { id: string }) {
     setBusy(true);
     setError("");
     setStatus("请求处理中……");
+    let finished = false;
     try {
       if (action === "finish") {
         await api(`${path}/finish`, { method: "POST" });
+        finished = true;
       } else {
         await postStream(`${path}/${action}`, body, ({ event, data }) => {
+          if (event === "done") finished = data.interview_status === "finished";
           if (event === "stage") setStage(data.stage);
           if (event === "status") setStatus(data.text);
           if (event === "token") {
@@ -96,6 +93,7 @@ function InterviewRoom({ id }: { id: string }) {
         setRetry(null);
       }
       started.current = 0;
+      if (finished) router.push(`/report?id=${id}`);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -122,12 +120,7 @@ function InterviewRoom({ id }: { id: string }) {
     void perform("answers", body);
   }
 
-  const evidence = new Map<string, string>();
-  detail?.project_reports?.forEach((report) => report.findings.forEach((f) => evidence.set(f.id, f.text)));
-  detail?.verification_items?.forEach((item) => evidence.set(item.id, [item.claim, item.note].filter(Boolean).join("\n")));
-  messages.forEach(({ verify_result: item }) => {
-    if (item) evidence.set(item.id, [item.note, ...item.evidence.map((e) => e.snippet)].filter(Boolean).join("\n"));
-  });
+  const evidence = evidenceIndex(detail, messages);
 
   const running = detail?.status === "running";
   const activeStage = stage ?? detail?.stage ?? 1;
@@ -160,7 +153,8 @@ function InterviewRoom({ id }: { id: string }) {
                 {message.evidence_ids.map((key) => <span key={key} className="group relative rounded border px-1 text-xs" tabIndex={0}>
                   {key}
                   <span role="tooltip" className="absolute left-0 top-full z-10 hidden w-56 whitespace-pre-wrap rounded border bg-popover p-2 text-popover-foreground shadow group-hover:block group-focus:block">
-                    {evidence.get(key) || "该证据暂不可用"}
+                    {[evidence.get(key)?.text, evidence.get(key)?.note, ...(evidence.get(key)?.sources ?? []).map((s) => s.snippet)]
+                      .filter(Boolean).join("\n") || "该证据暂不可用"}
                   </span>
                 </span>)}
               </div>}
@@ -189,7 +183,12 @@ function InterviewRoom({ id }: { id: string }) {
           }}>结束面试</Button>
         </div>
       </form>}
-      {detail && ["finished", "aborted"].includes(detail.status) && <p className="text-sm">本场面试已结束，上方可查看完整对话。</p>}
+      {detail && ["finished", "aborted"].includes(detail.status) && (
+        <div className="flex flex-wrap gap-2">
+          {detail.status === "finished" && <Button asChild><Link href={`/report?id=${id}`}>查看评估报告</Link></Button>}
+          <Button asChild variant="outline"><Link href={`/replay?id=${id}`}>回放面试</Link></Button>
+        </div>
+      )}
       <p className="text-xs text-muted-foreground">内容由 AI 生成，仅供训练参考</p>
     </main>
   );

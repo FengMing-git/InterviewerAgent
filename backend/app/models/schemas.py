@@ -1,7 +1,7 @@
 """Pydantic 数据契约（Plan §5）。
 
 P0：认证与个人资料；P1：D1 画像 / D2 项目分析报告与面试接口模型；
-P2：D3 核验条目 / D4 人设 / D5 提问方向；报告结构随 P4 补齐，
+P2：D3 核验条目 / D4 人设 / D5 提问方向；P3 面试消息；P4 评估报告，
 字段命名与 SRS 表 3-3-2 对齐。
 """
 
@@ -10,9 +10,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
-from app.config import ANSWER_MAX_CHARS
+from app.config import ANSWER_MAX_CHARS, SCORE_LABELS
 
 # 用户名规则（SRS）：4~32 位，字母、数字、下划线
 USERNAME_PATTERN = r"^[A-Za-z0-9_]{4,32}$"
@@ -379,3 +379,94 @@ class MessageOut(BaseModel):
     answer_duration_s: int | None
     response_ms: int | None
     created_at: datetime
+
+
+# --------------------------------------------------------------------------- #
+# P4 评估报告。模型只能提交评分、评语和 ID，不能决定总分、原文或来源。
+# --------------------------------------------------------------------------- #
+class ReportReferences(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    message_ids: list[StrictInt]
+    evidence_ids: list[str]
+
+
+class DimensionDraft(ReportReferences):
+    key: str
+    score: StrictInt = Field(ge=0, le=100)
+    comment: str = Field(min_length=1)
+
+
+class StagePerformance(BaseModel):
+    stage: int = Field(ge=1, le=5)
+    comment: str = Field(min_length=1)
+
+
+class ReportIssue(ReportReferences):
+    problem: str = Field(min_length=1)
+
+
+class Improvement(BaseModel):
+    problem: str = Field(min_length=1)
+    action: str = Field(min_length=1)
+    priority: Literal[1, 2, 3] = Field(description="1 最优先")
+
+
+class ReportDraft(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    dimensions: list[DimensionDraft] = Field(max_length=5)
+    stage_performance: list[StagePerformance]
+    issues: list[ReportIssue]
+    improvement_plan: list[Improvement]
+    summary: str = Field(min_length=1)
+    insufficient_reason: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def check_dimensions(self) -> ReportDraft:
+        if self.insufficient_reason:
+            if self.dimensions:
+                raise ValueError("材料不足时不能给分")
+        elif {d.key for d in self.dimensions} != set(SCORE_LABELS):
+            raise ValueError(f"五个评分维度必须各出现一次：{', '.join(SCORE_LABELS)}")
+        return self
+
+
+class ReportDimension(DimensionDraft):
+    label: str
+    weight: float
+
+
+class MessageCitation(BaseModel):
+    kind: Literal["message"] = "message"
+    id: int
+    seq: int
+    role: Literal["interviewer", "candidate"]
+    text: str
+    answer_duration_s: int | None
+
+
+class EvidenceCitation(BaseModel):
+    kind: Literal["finding", "verification", "answer"]
+    id: str
+    text: str
+    status: VerificationStatus | None = None
+    note: str | None = None
+    sources: list[Evidence] = Field(default_factory=list)
+
+
+class InterviewReport(BaseModel):
+    interview_id: int
+    config: InterviewConfig | None
+    started_at: datetime | None
+    ended_at: datetime | None
+    duration_s: int | None
+    answer_count: int
+    total_score: float | None = None  # 未形成有效评价，不是零分
+    dimensions: list[ReportDimension] = Field(default_factory=list)
+    stage_performance: list[StagePerformance] = Field(default_factory=list)
+    issues: list[ReportIssue] = Field(default_factory=list)
+    improvement_plan: list[Improvement] = Field(default_factory=list)
+    citations: list[MessageCitation | EvidenceCitation] = Field(default_factory=list)
+    summary: str
+    notice: str = "内容由 AI 生成，仅供训练参考"

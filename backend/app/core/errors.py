@@ -31,6 +31,7 @@ RESUME_TOO_LARGE = 40002  # 简历文件超过大小上限
 RESUME_NO_TEXT = 40003  # PDF 无文字层，抽不出文本
 UNAUTHORIZED = 40101  # 未登录 / token 过期或无效 / 用户名密码错误
 FORBIDDEN = 40301  # 访问他人资源
+REGISTRATION_CLOSED = 40302  # 暂停公开注册
 NOT_FOUND = 40401  # 资源不存在
 GENERATING = 40901  # 上一轮回答仍在生成中
 USERNAME_TAKEN = 40902  # 用户名已被占用

@@ -230,6 +230,54 @@ export interface InterviewMessage {
   created_at: string;
 }
 
+export interface ReportReferences {
+  message_ids: number[];
+  evidence_ids: string[];
+}
+
+export interface ReportDimension extends ReportReferences {
+  key: string;
+  label: string;
+  weight: number;
+  score: number;
+  comment: string;
+}
+
+export interface MessageCitation {
+  kind: "message";
+  id: number;
+  seq: number;
+  role: InterviewMessage["role"];
+  text: string;
+  answer_duration_s: number | null;
+}
+
+export interface EvidenceCitation {
+  kind: "finding" | "verification" | "answer";
+  id: string;
+  text: string;
+  status?: VerificationStatus | null;
+  note?: string | null;
+  sources: Evidence[];
+}
+
+export interface InterviewReport {
+  interview_id: number;
+  config: InterviewConfig | null;
+  started_at: string | null;
+  ended_at: string | null;
+  duration_s: number | null;
+  answer_count: number;
+  total_score: number | null;
+  dimensions: ReportDimension[];
+  stage_performance: { stage: number; comment: string }[];
+  issues: (ReportReferences & { problem: string })[];
+  improvement_plan: { problem: string; action: string; priority: 1 | 2 | 3 }[];
+  citations: (MessageCitation | EvidenceCitation)[];
+  summary: string;
+  notice: string;
+}
+
 export interface TokenResponse {
   token: string;
   /** 有效期（秒） */

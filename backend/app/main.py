@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from starlette.staticfiles import StaticFiles
 
-from app.api import auth, health, interviews, stream, users
+from app.api import auth, health, interviews, reports, stream, users
 from app.config import settings
 from app.core.db import SessionLocal, engine
 from app.core.errors import NOT_FOUND, AppError, register_exception_handlers
@@ -67,6 +67,7 @@ def create_app() -> FastAPI:
     api.include_router(users.router)
     api.include_router(interviews.router)
     api.include_router(stream.router)
+    api.include_router(reports.router)
     app.include_router(api)
 
     _mount_spa(app)
@@ -91,7 +92,8 @@ def _mount_spa(app: FastAPI) -> None:
 
     root = static_dir.resolve()
 
-    @app.get("/{full_path:path}", include_in_schema=False)
+    # Next.js 静态导出的页面预取先发 HEAD，再取该路由的数据文件。
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def spa(full_path: str) -> FileResponse:
         if full_path.startswith(("api/", "_next/")):
             raise AppError(NOT_FOUND, "接口或资源不存在", status=404)

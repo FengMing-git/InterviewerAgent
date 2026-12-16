@@ -4,7 +4,7 @@ from datetime import datetime
 from queue import Empty, SimpleQueue
 from threading import Thread
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from fastapi.responses import StreamingResponse
 from openai import APITimeoutError
 from sqlalchemy.orm import Session
@@ -19,6 +19,7 @@ from app.models.schemas import AnswerRequest, InterviewCreated, MessageOut
 from app.services.interview_engine import (
     lock_interview, messages_query, release, require_idle, reserve, run_round,
 )
+from app.services.report import run_report
 from app.services.state_machine import STAGE_NAMES
 
 router = APIRouter(prefix="/interviews", tags=["面试"])
@@ -53,11 +54,15 @@ def _stream(db: Session, interview: Interview, action: str, body: AnswerRequest 
                     UPSTREAM_TIMEOUT if isinstance(exc, APITimeoutError) else INTERNAL
                 )
                 events.put(sse_event("error", {"code": code, "message": "生成失败，请重试本轮"}))
+                return
             else:
                 for frame in _message_events(message, status):
                     events.put(frame)
             finally:
                 events.put(None)
+            # 先结束 SSE，再在独立的单轮线程中生成报告；刷新或断线不影响派发。
+            if status == "finished":
+                run_report(interview_id)
 
         # 独立完成定稿和复位，浏览器主动断开或刷新不会中断数据库写入。
         try:
@@ -99,7 +104,8 @@ def skip(interview: Interview = Depends(get_owned_interview), db: Session = Depe
 
 
 @router.post("/{interview_id}/finish", response_model=InterviewCreated)
-def finish(interview: Interview = Depends(get_owned_interview), db: Session = Depends(get_db)):
+def finish(background_tasks: BackgroundTasks, interview: Interview = Depends(get_owned_interview),
+           db: Session = Depends(get_db)):
     interview = lock_interview(db, interview.id)
     require_idle(interview)
     if interview.status not in ("running", "finished"):
@@ -108,7 +114,10 @@ def finish(interview: Interview = Depends(get_owned_interview), db: Session = De
         interview.status = "finished"
         interview.ended_at = datetime.now()
         interview.directions = [dict(d, state="done") for d in interview.directions or []]
-        db.commit()  # 报告生成由 P4 接入
+    # 允许对升级前已结束、尚未派发的面试补生成；任务内持行锁领取，避免重复计费。
+    if interview.report_status == "pending":
+        background_tasks.add_task(run_report, interview.id)
+    db.commit()
     return InterviewCreated(id=interview.id, status=interview.status)
 
 

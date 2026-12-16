@@ -15,10 +15,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { api, setToken } from "@/lib/api";
+import { useRegistrationEnabled } from "@/lib/registration";
 import type { RegisterRequest, TokenResponse } from "@/types/api";
 
 export default function RegisterPage() {
   const router = useRouter();
+  const registrationEnabled = useRegistrationEnabled();
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
@@ -57,6 +59,26 @@ export default function RegisterPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (registrationEnabled !== true) {
+    return (
+      <main className="flex flex-1 items-center justify-center px-4 py-16">
+        <Card className="w-full max-w-sm">
+          <CardHeader>
+            <CardTitle className="text-xl">注册</CardTitle>
+            <CardDescription>
+              {registrationEnabled === null ? "正在检查注册状态……" : "暂未开放注册，请联系管理员获取测试账号。"}
+            </CardDescription>
+          </CardHeader>
+          <CardFooter>
+            <Link href="/login" className="text-sm text-primary underline-offset-4 hover:underline">
+              返回登录
+            </Link>
+          </CardFooter>
+        </Card>
+      </main>
+    );
   }
 
   return (

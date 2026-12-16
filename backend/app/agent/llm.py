@@ -148,7 +148,7 @@ def structured_generate(
                     "%s 第 %d 次输出未通过校验，把错误喂回模型重试（%s）",
                     purpose,
                     attempt,
-                    _brief(str(exc)),
+                    type(exc).__name__,  # 校验异常文本可能含作答和简历原文
                 )
                 # 带着错误信息重新生成（Plan §5）
                 messages = [

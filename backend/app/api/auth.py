@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import JWT_EXPIRE_HOURS
+from app.config import JWT_EXPIRE_HOURS, settings
 from app.core.db import get_db
-from app.core.errors import UNAUTHORIZED, USERNAME_TAKEN, AppError
+from app.core.errors import REGISTRATION_CLOSED, UNAUTHORIZED, USERNAME_TAKEN, AppError
 from app.core.logger import get_logger
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.orm import User
@@ -19,7 +19,24 @@ log = get_logger(__name__)
 router = APIRouter(prefix="/auth", tags=["认证"])
 
 
-@router.post("/register", response_model=TokenResponse, status_code=201)
+@router.get("/registration-status")
+def registration_status(response: Response) -> dict[str, bool]:
+    """仅公开注册开关，供静态前端在运行时读取。"""
+    response.headers["Cache-Control"] = "no-store"
+    return {"enabled": settings.registration_enabled}
+
+
+def _require_registration_enabled() -> None:
+    if not settings.registration_enabled:
+        raise AppError(REGISTRATION_CLOSED, "暂未开放注册，请联系管理员获取测试账号", status=403)
+
+
+@router.post(
+    "/register",
+    response_model=TokenResponse,
+    status_code=201,
+    dependencies=[Depends(_require_registration_enabled)],
+)
 def register(body: RegisterRequest, db: Session = Depends(get_db)) -> TokenResponse:
     """注册成功即视为登录（直接发 token，前端免二次跳转）。"""
     exists = db.scalar(select(User.id).where(User.username == body.username))

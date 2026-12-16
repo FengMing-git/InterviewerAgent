@@ -141,10 +141,7 @@ def run_confirmation_tasks(interview_id: int) -> None:
 
 
 def retry_task(interview_id: int, task: str) -> None:
-    """POST /interviews/{id}/retry/{task} 的后台任务。
-
-    P2 支持 parse / analysis / research / init；report 随 P4 落地。
-    """
+    """POST /interviews/{id}/retry/{task} 的后台任务。"""
     if task == "parse":
         from app.services.resume_parser import run_parse
 
@@ -163,7 +160,11 @@ def retry_task(interview_id: int, task: str) -> None:
         from app.services.interviewer_init import run_init
 
         run_init(interview_id)
-    else:  # report 随 P4 落地
+    elif task == "report":
+        from app.services.report import run_report
+
+        run_report(interview_id)
+    else:
         log.warning("重试了未实现的任务类型：%s（interview_id=%s）", task, interview_id)
 
 

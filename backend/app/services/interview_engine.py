@@ -277,7 +277,7 @@ def _persist(turn, move, question, original, corrected, item, usage, started) ->
         if turn.action == "start":
             interview.started_at = datetime.now()
         if not move.active:
-            interview.ended_at = datetime.now()  # 报告生成由 P4 接入
+            interview.ended_at = datetime.now()
         if item and turn.answer:
             db.get(Message, turn.answer.id).verify_result = item.model_dump()
         previous = interview.token_usage or {}
