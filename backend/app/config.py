@@ -53,6 +53,7 @@ MAX_FOLLOWUPS = {1: 0, 2: 1, 3: 2}  # 按难度档位（1-3）的每个方向追
 ANSWER_MAX_CHARS = 2000  # 候选人单条回答长度上限（字）
 QUESTION_MAX_CHARS = 300  # 面试官单条提问长度上限（字）
 ANSWER_VERIFY_MAX_TOOL_CALLS = 3  # 面试中核实（单轮）工具调用上限
+ANSWER_VERIFY_TIMEOUT = 10.0  # 面试中核实整体时限（秒）
 ZOMBIE_TASK_MINUTES = 5  # 后台任务僵死判定阈值（分钟），启动时复位
 
 # ── P2 核验与初始化（Plan §6.1 ② / §6.2）────────────────────────────────
@@ -78,14 +79,20 @@ KEY_FILES_MAX = 5  # 每个仓库挑选的关键文件数上限（Plan §6.1）
 FINDINGS_PER_REPO_MAX = 10  # 每个仓库 D2 findings 条数上限
 GITHUB_README_MAX_BYTES = 256 * 1024  # README 超过此大小时只摘要文件头
 GITHUB_FILE_MAX_BYTES = 512 * 1024  # 关键文件超过此大小时跳过不读
-# 报告五维权重（和为 1）；键名与 SRS 维度对应，报告页同款顺序
-# TODO(P4)：维度键名与 SRS 报告模板对齐后如有出入再调整
+# SRS 表 3-2-1：显示顺序和权重；生成时校验并随报告保存快照。
+SCORE_LABELS = {
+    "technical_accuracy": "技术准确性",
+    "project_understanding": "项目理解",
+    "problem_solving": "问题解决",
+    "expression_logic": "表达逻辑",
+    "evidence_consistency": "证据一致性",
+}
 SCORE_WEIGHTS = {
-    "professionalism": 0.30,  # 专业能力
-    "project_depth": 0.25,  # 项目深度
-    "principles": 0.20,  # 原理掌握
-    "authenticity": 0.15,  # 表述真实性
-    "communication": 0.10,  # 沟通表达
+    "technical_accuracy": 0.30,
+    "project_understanding": 0.25,
+    "problem_solving": 0.20,
+    "expression_logic": 0.15,
+    "evidence_consistency": 0.10,
 }
 
 
@@ -110,6 +117,9 @@ class Settings(BaseSettings):
     # 32 字节密钥的 base64（AES-256-GCM 用，加密用户自定义 API Key）
     # 生成：uv run python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"
     app_encryption_key: str
+
+    # 闭测默认关闭公开注册，不影响已有账号登录。
+    registration_enabled: bool = False
 
     # ── 可选（缺失属于"优雅降级"，不是配置错误）────────────────────────────
     github_token: str = ""  # 不填则 GitHub 限流 60 次/h（§8 风险 1）

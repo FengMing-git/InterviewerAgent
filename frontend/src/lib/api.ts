@@ -47,6 +47,11 @@ export interface ApiOptions {
 }
 
 export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
+  const res = await apiRequest(path, opts);
+  return res.status === 204 ? undefined as T : res.json() as Promise<T>;
+}
+
+export async function apiRequest(path: string, opts: ApiOptions = {}): Promise<Response> {
   const token = getToken();
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -68,7 +73,8 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
     );
   }
 
-  return _handleResponse<T>(res, token);
+  if (!res.ok) await _handleResponse(res, token);
+  return res;
 }
 
 /**

@@ -3,7 +3,7 @@
 P1：创建（multipart 上传 + 仓库地址 → 202 后台解析 ∥ 分析）、
 列表 / 详情（向导页轮询）、确认画像与面试配置、重试任务、删除。
 P2：确认后派发「面试官初始化 ∥ 联网核验」，重试支持 research / init。
-SSE（start / answers）、跳过 / 结束、消息列表随 P3 落地。
+P3 的流式对话与控制接口见 api/stream.py。
 
 上传校验顺序（SRS O4 错误码）：扩展名 40001 → 大小 40002 → 仓库地址 40000。
 """
@@ -37,19 +37,20 @@ from app.models.schemas import (
     ProjectReport,
 )
 from app.services import storage
+from app.services.interview_engine import lock_interview, require_idle
 from app.services.tasks import retry_task, run_confirmation_tasks, run_preparation_tasks
 
 log = get_logger(__name__)
 
 router = APIRouter(prefix="/interviews", tags=["面试"])
 
-# 可重试任务：parse/analysis 限 preparing；research/init 限 initializing/ready；report 随 P4
-RETRYABLE_TASKS = ("parse", "analysis", "research", "init")
+# 可重试任务与对应的面试状态
 _RETRY_ALLOWED_STATES: dict[str, tuple[str, ...]] = {
     "parse": ("preparing",),
     "analysis": ("preparing",),
     "research": ("initializing", "ready"),
     "init": ("initializing", "ready"),
+    "report": ("finished",),
 }
 
 
@@ -168,13 +169,15 @@ def retry_interview_task(
     interview: Interview = Depends(get_owned_interview),
     db: Session = Depends(get_db),
 ) -> RetryAccepted:
-    """重试失败的后台任务（Plan §6.7 / §7）：parse / analysis / research / init。"""
-    if task not in RETRYABLE_TASKS:
+    """重试失败的后台任务（Plan §6.7 / §7）。"""
+    if task not in _RETRY_ALLOWED_STATES:
         raise AppError(
             PARAM_INVALID,
-            f"不支持的任务类型 {task!r}（当前支持：{' / '.join(RETRYABLE_TASKS)}）",
+            f"不支持的任务类型 {task!r}（当前支持：{' / '.join(_RETRY_ALLOWED_STATES)}）",
             status=400,
         )
+    if task == "report":
+        interview = lock_interview(db, interview.id)
     if interview.status not in _RETRY_ALLOWED_STATES[task]:
         raise AppError(
             STATE_INVALID,
@@ -189,6 +192,9 @@ def retry_interview_task(
             status=422,
         )
 
+    if task == "report":
+        interview.report_status = "pending"
+        db.commit()
     background_tasks.add_task(retry_task, interview.id, task)
     log.info("重试任务：interview_id=%s task=%s", interview.id, task)
     return RetryAccepted(id=interview.id, task=task, status=interview.status)
@@ -200,6 +206,8 @@ def delete_interview(
     db: Session = Depends(get_db),
 ) -> None:
     """删除面试：级联删除消息（外键 ON DELETE CASCADE）与简历原件。"""
+    interview = lock_interview(db, interview.id)
+    require_idle(interview)
     if interview.resume_path and storage.remove_resume(interview.resume_path):
         log.info("已删除简历原件：interview_id=%s", interview.id)
     db.delete(interview)
@@ -257,6 +265,7 @@ def _detail(iv: Interview) -> InterviewDetail:
         research_status=iv.research_status,
         init_status=iv.init_status,
         report_status=iv.report_status,
+        generating=iv.generating,
         repo_urls=iv.repo_urls,
         profile=ResumeProfile.model_validate(iv.profile) if iv.profile else None,
         project_reports=(

@@ -5,7 +5,7 @@
  *   第 1 步：轮询解析 / 项目分析任务状态（失败可重试），完成后展示项目分析报告；
  *   第 2 步：编辑画像（D1）与面试配置，确认后提交（PUT /profile）；
  *   第 3 步（P2）：面试官初始化与联网核验进度、人设与提问方向（D4/D5）、
- *   核验条目（D3，状态徽标 + 来源链接）；开始面试按钮随 P3 开放。
+ *   核验条目（D3，状态徽标 + 来源链接）；就绪后可进入面试。
  *
  * 静态导出无服务端路由：id 从查询参数读取（useSearchParams + Suspense）。
  */
@@ -944,8 +944,8 @@ function StartPanel({ detail }: { detail: InterviewDetail }) {
               : "初始化与核验均已结束，可以开始面试。"}
           </p>
         </div>
-        <Button disabled title="面试功能将在 P3 里程碑开放">
-          开始面试（即将开放）
+        <Button asChild>
+          <Link href={`/interview?id=${detail.id}`}>进入面试</Link>
         </Button>
       </CardContent>
     </Card>

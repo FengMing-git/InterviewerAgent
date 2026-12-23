@@ -130,3 +130,12 @@
     @apply font-sans;
   }
 }
+
+@media print {
+  @page { margin: 15mm; }
+  body:has(.report) { display: block; }
+  .report { print-color-adjust: exact; }
+  .report article { break-inside: avoid; }
+  .report h2, .report h3 { break-after: avoid; }
+  .report .text-muted-foreground { color: #475569; }
+}

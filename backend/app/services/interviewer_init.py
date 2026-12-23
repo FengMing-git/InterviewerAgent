@@ -41,8 +41,6 @@ from app.services.tasks import add_warning, load_user, merge_token_usage, task_s
 
 log = get_logger(__name__)
 
-STAGE_NAMES = {1: "开场", 2: "项目深挖", 3: "原理追问", 4: "挑战提问", 5: "收尾"}
-
 # 追加第 4 阶段方向的进程内互斥（init / research 两个线程都可能触发）
 _append_lock = threading.Lock()
 
@@ -272,7 +270,7 @@ def maybe_append_stage4(interview_id: int) -> None:
     with _append_lock:
         with task_session() as db:
             interview = db.get(Interview, interview_id)
-            if interview is None or interview.init_status != "done":
+            if interview is None or interview.init_status != "done" or interview.stage >= 5:
                 return
             directions = list(interview.directions or [])
             if not directions or any(d.get("stage") == 4 for d in directions):
@@ -324,7 +322,7 @@ def maybe_append_stage4(interview_id: int) -> None:
         with task_session() as db:
             statement = select(Interview).where(Interview.id == interview_id).with_for_update()
             interview = db.execute(statement).scalar_one_or_none()
-            if interview is None:
+            if interview is None or interview.stage >= 5 or interview.status in ("finished", "aborted"):
                 return
             existing = list(interview.directions or [])
             if any(d.get("stage") == 4 for d in existing):
