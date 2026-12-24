@@ -47,7 +47,11 @@ JWT_EXPIRE_HOURS = 24  # 登录 JWT 有效期（小时）
 FREE_INTERVIEWS_PER_DAY = 4  # 无自定义模型的用户每日免费面试场数
 MAX_ACTIVE_SESSIONS = 10  # 同时进行的面试会话上限（超出则排队）
 RESUME_RETENTION_DAYS = 30  # 简历原件保留天数，到期删除并清空 resume_path
+CLEANUP_INTERVAL_SECONDS = 6 * 3600  # 简历清理定时任务间隔（秒）；启动时也会执行一次
 MAX_REPOS = 3  # 单场面试最多绑定的公开仓库数
+REPO_ANALYSIS_MAX_WORKERS = 3  # 项目分析并发线程数上限（与 MAX_REPOS 对齐）
+HOMEPAGE_CANDIDATES_MAX = 20  # 主页列出仓库后保留的候选上限（供用户确认/选择）
+HOMEPAGE_MATCH_MIN_SCORE = 0.10  # 原型主页匹配置信阈值（是否自动绑定待产品确认）
 MAX_TURNS = 30  # 面试总轮数上限，达到后强制进入第 5 阶段收尾
 MAX_FOLLOWUPS = {1: 0, 2: 1, 3: 2}  # 按难度档位（1-3）的每个方向追问次数上限
 ANSWER_MAX_CHARS = 2000  # 候选人单条回答长度上限（字）
@@ -55,6 +59,15 @@ QUESTION_MAX_CHARS = 300  # 面试官单条提问长度上限（字）
 ANSWER_VERIFY_MAX_TOOL_CALLS = 3  # 面试中核实（单轮）工具调用上限
 ANSWER_VERIFY_TIMEOUT = 10.0  # 面试中核实整体时限（秒）
 ZOMBIE_TASK_MINUTES = 5  # 后台任务僵死判定阈值（分钟），启动时复位
+
+# ── P5 应用层限流（单进程内存滑动窗口；阈值按客户端 IP / 用户隔离）──────────
+RATE_LIMIT_WINDOW_SECONDS = 60  # 默认统计窗口（秒）
+RATE_LIMIT_LOGIN_PER_IP = 10  # 登录：每 IP 每窗口最多尝试次数
+RATE_LIMIT_REGISTER_PER_IP = 5  # 注册：每 IP 每窗口最多尝试次数
+RATE_LIMIT_CREATE_INTERVIEW_PER_USER = 10  # 新建面试（上传+后台解析）
+RATE_LIMIT_LLM_ROUND_PER_USER = 30  # 开始/回答/跳过等触发单轮 LLM 的请求
+RATE_LIMIT_REPORT_RETRY_PER_USER = 10  # 报告重试/补派发请求
+RATE_LIMIT_LLM_CONFIG_PER_USER = 20  # 自定义模型配置写入/删除
 
 # ── P2 核验与初始化（Plan §6.1 ② / §6.2）────────────────────────────────
 VERIFICATION_ITEMS_MAX = 20  # D3 核验条目最多保留条数

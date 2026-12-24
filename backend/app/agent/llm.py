@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
+from queue import Empty, SimpleQueue
 from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
@@ -48,26 +50,62 @@ PURPOSE_TEMPERATURES: dict[str, float] = {
 _KNOWN_PURPOSES = frozenset(PURPOSE_TEMPERATURES) | {"analyze"}
 
 
+@dataclass(slots=True)
+class LLMTarget:
+    """一次 LLM 调用的最终目标配置；using_custom 与免费额度判定共用。"""
+
+    api_key: str
+    base_url: str
+    model: str
+    using_custom: bool
+
+
+def resolve_llm_target(user: User | None = None) -> LLMTarget:
+    """解析最终使用的模型配置（唯一事实源）。
+
+    自定义配置完整且密钥可解密时优先；解密失败/配置不完整回落项目密钥。
+    免费额度服务复用同一判定，避免“调用用了项目密钥但按自定义模型免额度”
+    或相反的不一致。日志不包含密钥或密文。
+    """
+    api_key, base_url, model = settings.llm_api_key, settings.llm_base_url, settings.llm_model
+    using_custom = False
+    if user is not None and user.has_custom_llm:
+        try:
+            decrypted = decrypt_secret(user.llm_key_cipher, user.llm_key_nonce)
+            if decrypted.strip():
+                api_key = decrypted
+                base_url = user.llm_base_url
+                model = user.llm_model
+                using_custom = True
+        except Exception as exc:  # noqa: BLE001 —— 解密失败回落项目密钥
+            log.warning(
+                "自定义 API Key 解密失败，回落项目密钥：user_id=%s err_type=%s",
+                user.id,
+                type(exc).__name__,
+            )
+    return LLMTarget(api_key=api_key, base_url=base_url, model=model, using_custom=using_custom)
+
+
+def uses_custom_llm(user: User | None) -> bool:
+    """当前是否真的会使用用户自定义模型（与 get_llm 决策一致）。"""
+    return resolve_llm_target(user).using_custom
+
+
 def get_llm(user: User | None = None, purpose: str = "parse", streaming: bool = False) -> ChatOpenAI:
-    """按用途构造 LLM 实例；自定义配置优先（P5 开放配置入口，这里先支持读取）。"""
+    """按用途构造 LLM 实例；有效自定义配置优先，否则项目密钥。"""
     if purpose not in _KNOWN_PURPOSES:
         # 未知用途按 parse 的保守参数处理，但留日志方便发现笔误
         log.warning("未知 LLM 用途 %r，按 parse 参数处理", purpose)
         purpose = "parse"
 
-    api_key, base_url, model = settings.llm_api_key, settings.llm_base_url, settings.llm_model
-    if user is not None and user.has_custom_llm:
-        try:
-            api_key = decrypt_secret(user.llm_key_cipher, user.llm_key_nonce)
-            base_url, model = user.llm_base_url, user.llm_model
-            log.info("使用用户自定义模型配置：user_id=%s model=%s", user.id, model)
-        except Exception as exc:  # noqa: BLE001 —— 解密失败回落项目密钥
-            log.warning("自定义 API Key 解密失败，回落项目密钥：user_id=%s err=%s", user.id, exc)
+    target = resolve_llm_target(user)
+    if target.using_custom and user is not None:
+        log.info("使用用户自定义模型配置：user_id=%s model=%s", user.id, target.model)
 
     return ChatOpenAI(
-        model=model,
-        api_key=api_key,
-        base_url=base_url,
+        model=target.model,
+        api_key=target.api_key,
+        base_url=target.base_url,
         temperature=PURPOSE_TEMPERATURES.get(purpose, 0.0),
         timeout=LLM_TIMEOUT,
         max_retries=LLM_MAX_RETRIES,
@@ -106,6 +144,36 @@ class TokenCounter(BaseCallbackHandler):
                     self.output_tokens += int(usage.get("output_tokens") or 0)
 
 
+def _invoke_cancellable(
+    llm: Any, messages: list[BaseMessage], cancel_check: Callable[[], None] | None,
+) -> Any:
+    """调用模型；cancel_check 提供时在独立守护线程等待，支持快速中止本地等待。
+
+    注意：守护线程中的上游请求无法被同步 OpenAI SDK 立即终止，仍可能在后台
+    完成并产生供应商计费；此处只保证本地不再等待其返回并丢弃业务结果。
+    """
+    if cancel_check is None:
+        return llm.invoke(messages)
+    results: SimpleQueue[tuple[bool, Any]] = SimpleQueue()
+
+    def run() -> None:
+        try:
+            results.put((True, llm.invoke(messages)))
+        except BaseException as exc:  # noqa: BLE001 —— 传回调用线程处理
+            results.put((False, exc))
+
+    threading.Thread(target=run, name="ia-llm-invoke", daemon=True).start()
+    while True:
+        try:
+            ok, value = results.get(timeout=0.2)
+        except Empty:
+            cancel_check()  # 已取消/过期时由回调抛异常中止本地等待
+            continue
+        if ok:
+            return value
+        raise value
+
+
 def structured_generate(
     llm: Any,
     system_prompt: str,
@@ -114,6 +182,7 @@ def structured_generate(
     *,
     max_attempts: int = 2,
     purpose: str = "结构化输出",
+    cancel_check: Callable[[], None] | None = None,
 ) -> StructuredOutput:
     """让 LLM 按 ``schema`` 产出结构化数据，带一次「校验失败→喂回错误重试」。
 
@@ -130,7 +199,7 @@ def structured_generate(
     last_error: Exception | None = None
 
     for attempt in range(1, max_attempts + 1):
-        message = llm.invoke(messages)
+        message = _invoke_cancellable(llm, messages, cancel_check)
         if not isinstance(message, AIMessage):
             message = AIMessage(content=str(getattr(message, "content", "")))
         usage = message.usage_metadata or {}

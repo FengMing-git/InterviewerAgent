@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import threading
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
@@ -19,11 +20,14 @@ from fastapi.responses import FileResponse
 from starlette.staticfiles import StaticFiles
 
 from app.api import auth, health, interviews, reports, stream, users
-from app.config import settings
+from app.config import CLEANUP_INTERVAL_SECONDS, settings
 from app.core.db import SessionLocal, engine
 from app.core.errors import NOT_FOUND, AppError, register_exception_handlers
 from app.core.logger import get_logger
+from app.core.migrations import ensure_compatible_columns
+from app.core.rate_limit import SlidingWindowLimiter
 from app.models.orm import Base
+from app.services.cleanup import run_cleanup_once
 from app.services.tasks import reset_zombie_tasks
 
 log = get_logger(__name__)
@@ -35,21 +39,36 @@ _DEV_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    # 建表（幂等）。数据库不可达不阻断启动：/health 会如实报 db_ok=false。
+    # 建表与兼容升级（幂等）。数据库不可达不阻断启动：/health 会如实报 db_ok=false。
     try:
         Base.metadata.create_all(engine)
+        ensure_compatible_columns(engine)
         log.info("数据库表已就绪（create_all 幂等）")
-        # 僵尸任务复位（Plan §6.7）：上次进程挂掉时 running 的任务置 failed，
-        # generating 一律归零；30 天简历清理随 P5 落地。
+        # 僵尸任务复位：上次进程挂掉时 running 的任务置 failed，generating 归零。
         with SessionLocal() as db:
             reset_zombie_tasks(db)
     except Exception as exc:  # noqa: BLE001 —— 启动期只告警不中断
         log.warning("启动期数据库维护失败（数据库不可达？）：%s", str(exc).splitlines()[0])
-    yield
+
+    # 30 天简历原件清理：启动执行一次 + 后台定时执行；失败不阻断启动/服务。
+    run_cleanup_once()
+    cleanup_stop = threading.Event()
+
+    def _cleanup_loop() -> None:
+        while not cleanup_stop.wait(CLEANUP_INTERVAL_SECONDS):
+            run_cleanup_once()
+
+    cleanup_thread = threading.Thread(target=_cleanup_loop, name="ia-cleanup", daemon=True)
+    cleanup_thread.start()
+    try:
+        yield
+    finally:
+        cleanup_stop.set()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(title="InterviewerAgent API", version="0.1.0", lifespan=lifespan)
+    app.state.rate_limiter = SlidingWindowLimiter()
 
     app.add_middleware(
         CORSMiddleware,

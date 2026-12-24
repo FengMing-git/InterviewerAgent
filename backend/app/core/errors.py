@@ -60,6 +60,17 @@ class AppError(Exception):
         self.status = status
 
 
+def _json_safe(value: Any) -> Any:
+    """校验错误 detail 可能含 ValueError 等异常对象，统一转换为可 JSON 序列化值。"""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(v) for v in value]
+    return str(value)
+
+
 def _error_body(code: int, message: str, detail: Any = None) -> dict[str, Any]:
     body: dict[str, Any] = {"code": code, "message": message}
     if detail is not None:
@@ -87,7 +98,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         message = f"参数校验失败：{loc} {msg}" if loc else f"参数校验失败：{msg}"
         return JSONResponse(
             status_code=400,
-            content=_error_body(PARAM_INVALID, message, errors[:5]),
+            content=_error_body(PARAM_INVALID, message, _json_safe(errors[:5])),
         )
 
     @app.exception_handler(StarletteHTTPException)

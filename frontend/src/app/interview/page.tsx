@@ -10,7 +10,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { InterviewStatusBadge } from "@/components/status-badge";
 import { api } from "@/lib/api";
 import { postStream } from "@/lib/sse";
-import type { AnswerRequest, InterviewDetail, InterviewMessage } from "@/types/api";
+import type {
+  AnswerRequest,
+  InterviewDetail,
+  InterviewMessage,
+  StopGenerationResponse,
+} from "@/types/api";
 
 export default function InterviewPage() {
   return <InterviewRoute component={InterviewRoom} />;
@@ -24,12 +29,16 @@ function InterviewRoom({ id }: { id: string }) {
   const [draft, setDraft] = useState("");
   const [retry, setRetry] = useState<AnswerRequest | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [status, setStatus] = useState("");
   const [syncing, setSyncing] = useState(false);
   const [preview, setPreview] = useState("");
   const [stage, setStage] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [queuePaused, setQueuePaused] = useState(false);
   const started = useRef(0);
+  const activeController = useRef<AbortController | null>(null);
+  const stopRequested = useRef(false);
   const last = messages.at(-1);
   const inProgress = busy || syncing || detail?.generating;
   const pending = last?.role === "candidate" ? last : null;
@@ -67,11 +76,14 @@ function InterviewRoom({ id }: { id: string }) {
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [busy, detail, sync]);
 
-  async function perform(action: "start" | "answers" | "skip" | "finish", body?: AnswerRequest) {
+  const perform = useCallback(async (action: "start" | "answers" | "skip" | "finish", body?: AnswerRequest) => {
     if (inProgress) return;
     setBusy(true);
     setError("");
-    setStatus("请求处理中……");
+    setStatus(action === "finish" ? "正在结束面试……" : "请求处理中……");
+    stopRequested.current = false;
+    const controller = new AbortController();
+    activeController.current = controller;
     let finished = false;
     try {
       if (action === "finish") {
@@ -86,7 +98,7 @@ function InterviewRoom({ id }: { id: string }) {
             setStatus("");
             setPreview((value) => value + data.text);
           }
-        });
+        }, controller.signal);
       }
       if (action === "answers") {
         setDraft("");
@@ -94,14 +106,46 @@ function InterviewRoom({ id }: { id: string }) {
       }
       started.current = 0;
       if (finished) router.push(`/report?id=${id}`);
+      if (action === "start") setQueuePaused(false);
     } catch (err) {
-      setError((err as Error).message);
+      // 主动停止时本地读取被 abort 属于预期；真正的取消状态由后端 /stop 保证。
+      if ((err as Error).name !== "AbortError" && !stopRequested.current) {
+        setError((err as Error).message);
+        if ((err as { code?: number }).code === 42902) setQueuePaused(true);
+      }
     } finally {
+      if (activeController.current === controller) activeController.current = null;
       await sync().catch((err: Error) => setError(err.message));
       setBusy(false);
+      setStopping(false);
       setStatus("");
       setPreview("");
       setStage(null);
+    }
+  }, [inProgress, path, id, router, sync]);
+
+  // 排队状态合理轮询：每 3 秒重新调用 start，有空位时自动进入 running。
+  const queued = detail?.status === "queued";
+  useEffect(() => {
+    if (!queued || busy || syncing || queuePaused) return;
+    const timer = window.setTimeout(() => void perform("start"), 3000);
+    return () => window.clearTimeout(timer);
+  }, [queued, busy, syncing, queuePaused, perform]);
+
+  async function stopGeneration() {
+    if (stopping) return;
+    setStopping(true);
+    stopRequested.current = true;
+    setError("");
+    try {
+      await api<StopGenerationResponse>(`${path}/stop`, { method: "POST" });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      // 断开本地 SSE 等待；后台旧任务返回后会因 generation 失效而丢弃结果。
+      activeController.current?.abort();
+      await sync().catch((err: Error) => setError(err.message));
+      setStopping(false);
     }
   }
 
@@ -124,6 +168,7 @@ function InterviewRoom({ id }: { id: string }) {
 
   const running = detail?.status === "running";
   const activeStage = stage ?? detail?.stage ?? 1;
+  const generating = Boolean(detail?.generating || (busy && !syncing));
 
   return (
     <main className="mx-auto max-w-3xl space-y-5 p-4 sm:p-8">
@@ -140,6 +185,12 @@ function InterviewRoom({ id }: { id: string }) {
           {index + 1}. {name}
         </li>)}
       </ol>
+      {queued && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
+          当前面试人数已满，已进入排队{detail?.queue_position ? `（第 ${detail.queue_position} 位）` : ""}。
+          系统将自动重试，有空位时继续开始面试；排队期间不消耗免费额度。
+        </div>
+      )}
       <section aria-label="面试对话" className="min-h-40 space-y-3 rounded-lg border p-4">
         {!messages.length && !preview && <p className="text-sm text-muted-foreground">暂无对话</p>}
         {messages.map((message) => (
@@ -170,7 +221,16 @@ function InterviewRoom({ id }: { id: string }) {
         setSyncing(true);
         void sync().then(() => setError("")).catch((err: Error) => setError(err.message)).finally(() => setSyncing(false));
       }}>同步对话</Button>}
-      {detail && ["ready", "queued"].includes(detail.status) && <Button disabled={inProgress} onClick={() => void perform("start")}>开始面试</Button>}
+      {detail && ["ready", "queued"].includes(detail.status) && (
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={inProgress} onClick={() => void perform("start")}>{queued ? "重新检查空位" : "开始面试"}</Button>
+          {generating && (
+            <Button type="button" variant="outline" disabled={stopping} onClick={() => void stopGeneration()}>
+              {stopping ? "正在停止……" : "停止生成"}
+            </Button>
+          )}
+        </div>
+      )}
       {running && <form onSubmit={submit} className="space-y-3">
         {!pending && !retry && <Textarea aria-label="你的回答" placeholder="输入你的回答" rows={4} maxLength={2000} value={draft}
           onFocus={() => { if (!started.current) started.current = Date.now(); }}
@@ -181,6 +241,11 @@ function InterviewRoom({ id }: { id: string }) {
           <Button type="button" variant="outline" disabled={inProgress} onClick={() => {
             if (window.confirm("确定结束本场面试？")) void perform("finish");
           }}>结束面试</Button>
+          {generating && (
+            <Button type="button" variant="outline" disabled={stopping} onClick={() => void stopGeneration()}>
+              {stopping ? "正在停止……" : "停止生成"}
+            </Button>
+          )}
         </div>
       </form>}
       {detail && ["finished", "aborted"].includes(detail.status) && (

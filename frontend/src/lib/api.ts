@@ -44,6 +44,8 @@ export interface ApiOptions {
   method?: string;
   /** JSON 请求体（自动 JSON 序列化并带 Content-Type） */
   json?: unknown;
+  /** 可选中止信号（仅用于前端停止等待/断开本地读取，不代表服务端停止生成） */
+  signal?: AbortSignal;
 }
 
 export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
@@ -63,6 +65,7 @@ export async function apiRequest(path: string, opts: ApiOptions = {}): Promise<R
       method: opts.method ?? (opts.json !== undefined ? "POST" : "GET"),
       headers,
       body: opts.json !== undefined ? JSON.stringify(opts.json) : undefined,
+      signal: opts.signal,
     });
   } catch (err) {
     throw new ApiError(

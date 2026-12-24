@@ -3,13 +3,13 @@
 > 本文件由 `backend/scripts/spec_gen.py` 从代码事实自动生成，请勿手工修改；修改事实源后运行 `uv run python backend/scripts/spec_gen.py` 重新生成。
 
 - 来源：`backend/app/models/schemas.py`（Pydantic）与 `backend/app/models/orm.py`（SQLAlchemy）
-- Pydantic 模型数：37；ORM 表数：3
+- Pydantic 模型数：42；ORM 表数：3
 
 ## Pydantic 模型
 
 ### `RegisterRequest`
 
-- 来源：`backend/app/models/schemas.py:24`
+- 来源：`backend/app/models/schemas.py:26`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -19,7 +19,7 @@
 
 ### `LoginRequest`
 
-- 来源：`backend/app/models/schemas.py:31`
+- 来源：`backend/app/models/schemas.py:33`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -28,7 +28,7 @@
 
 ### `TokenResponse`
 
-- 来源：`backend/app/models/schemas.py:36`
+- 来源：`backend/app/models/schemas.py:38`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -37,7 +37,7 @@
 
 ### `UserOut`
 
-- 来源：`backend/app/models/schemas.py:44`
+- 来源：`backend/app/models/schemas.py:46`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -46,12 +46,38 @@
 | `display_name` | `str \| None` | 否 | `null` | — |  |
 | `target_position` | `str \| None` | 否 | `null` | — |  |
 | `has_custom_llm` | `bool` | 否 | `false` | — |  |
+| `llm_base_url` | `str \| None` | 否 | `null` | — |  |
+| `llm_model` | `str \| None` | 否 | `null` | — |  |
 | `quota_date` | `datetime.date \| None` | 否 | `null` | — |  |
 | `quota_used` | `int` | 否 | `0` | — |  |
+| `quota_remaining` | `int` | 否 | `0` | — |  |
+
+### `LLMConfigUpdate`
+
+- 来源：`backend/app/models/schemas.py:62`
+- 说明：PUT /users/me/llm-config：用户自定义 OpenAI 兼容模型配置。
+
+| 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
+| --- | --- | :-: | --- | --- | --- |
+| `base_url` | `str` | 是 | `必填` | MinLen(min_length=1), MaxLen(max_length=255) |  |
+| `model` | `str` | 是 | `必填` | MinLen(min_length=1), MaxLen(max_length=128) |  |
+| `api_key` | `str` | 是 | `必填` | MinLen(min_length=1), MaxLen(max_length=512) |  |
+
+### `StopGenerationResponse`
+
+- 来源：`backend/app/models/schemas.py:106`
+- 说明：POST /interviews/{id}/stop：停止生成结果（幂等）。
+
+| 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
+| --- | --- | :-: | --- | --- | --- |
+| `id` | `int` | 是 | `必填` | — |  |
+| `status` | `str` | 是 | `必填` | — |  |
+| `generating` | `bool` | 是 | `必填` | — |  |
+| `stopped` | `bool` | 是 | `必填` | — |  |
 
 ### `UserProfileUpdate`
 
-- 来源：`backend/app/models/schemas.py:56`
+- 来源：`backend/app/models/schemas.py:115`
 - 说明：PUT /users/me：个人资料更新（自定义模型配置走独立接口，P5）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -61,7 +87,7 @@
 
 ### `BasicInfo`
 
-- 来源：`backend/app/models/schemas.py:66`
+- 来源：`backend/app/models/schemas.py:125`
 - 说明：basic{name, school, major, degree, grad_date(YYYY-MM)}。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -74,7 +100,7 @@
 
 ### `ResumeProject`
 
-- 来源：`backend/app/models/schemas.py:81`
+- 来源：`backend/app/models/schemas.py:140`
 - 说明：画像中的项目条目；id 由代码统一重排为 P1..Pn（D2.related_project_id 引用）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -89,7 +115,7 @@
 
 ### `Award`
 
-- 来源：`backend/app/models/schemas.py:108`
+- 来源：`backend/app/models/schemas.py:167`
 - 说明：awards[{name, level, date}]。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -100,7 +126,7 @@
 
 ### `Internship`
 
-- 来源：`backend/app/models/schemas.py:118`
+- 来源：`backend/app/models/schemas.py:177`
 - 说明：internships[]（SRS 未细化结构，按常见字段约定，均可空）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -112,7 +138,7 @@
 
 ### `ResumeProfile`
 
-- 来源：`backend/app/models/schemas.py:129`
+- 来源：`backend/app/models/schemas.py:188`
 - 说明：D1 画像。所有字段可空：简历里没写就不编造。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -125,7 +151,7 @@
 
 ### `RepoMeta`
 
-- 来源：`backend/app/models/schemas.py:163`
+- 来源：`backend/app/models/schemas.py:222`
 - 说明：repo{url, stars, forks, language_ratio{}, last_commit_at}；数据全部来自 GitHub API。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -138,7 +164,7 @@
 
 ### `KeyModule`
 
-- 来源：`backend/app/models/schemas.py:175`
+- 来源：`backend/app/models/schemas.py:234`
 - 说明：key_modules[]：核心模块（名称 / 路径 / 一句话职责）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -149,7 +175,7 @@
 
 ### `Finding`
 
-- 来源：`backend/app/models/schemas.py:185`
+- 来源：`backend/app/models/schemas.py:244`
 - 说明：findings[]：可核验事实，面试提问的证据来源（F-001 命名空间，入库前统一编号）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -160,7 +186,7 @@
 
 ### `ProjectReport`
 
-- 来源：`backend/app/models/schemas.py:195`
+- 来源：`backend/app/models/schemas.py:254`
 - 说明：D2 完整报告 = GitHub 元数据（代码填） + LLM 分析字段。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -174,7 +200,7 @@
 
 ### `Evidence`
 
-- 来源：`backend/app/models/schemas.py:213`
+- 来源：`backend/app/models/schemas.py:272`
 - 说明：evidence[{url, title, snippet}]；url 必须属于来源白名单（Plan §6.2）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -185,7 +211,7 @@
 
 ### `VerificationItem`
 
-- 来源：`backend/app/models/schemas.py:223`
+- 来源：`backend/app/models/schemas.py:282`
 - 说明：D3 单条核验结论。访问不到的来源归 unverifiable，原因写 note。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -199,7 +225,7 @@
 
 ### `Persona`
 
-- 来源：`backend/app/models/schemas.py:239`
+- 来源：`backend/app/models/schemas.py:298`
 - 说明：D4：name/opening 由 LLM 生成；style/difficulty/position 由代码从 config 填充。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -212,7 +238,7 @@
 
 ### `QuestionDirection`
 
-- 来源：`backend/app/models/schemas.py:257`
+- 来源：`backend/app/models/schemas.py:316`
 - 说明：D5 单条提问方向；id 统一编号 Q-001..，运行时字段由状态机维护（P3）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -225,9 +251,25 @@
 | `state` | `Literal['pending', 'active', 'done']` | 否 | `"pending"` | — |  |
 | `followups_used` | `int` | 否 | `0` | — |  |
 
+### `RepoCandidate`
+
+- 来源：`backend/app/models/schemas.py:336`
+- 说明：仓库候选：url 统一为 https://github.com/<owner>/<repo>。
+
+| 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
+| --- | --- | :-: | --- | --- | --- |
+| `url` | `str` | 是 | `必填` | — |  |
+| `source` | `Literal['resume_regex', 'llm_profile', 'homepage_match', 'manual']` | 否 | `"resume_regex"` | — |  |
+| `project_id` | `str \| None` | 否 | `null` | — | 主页匹配到的画像项目 id（P1..） |
+| `project_name` | `str \| None` | 否 | `null` | — |  |
+| `score` | `float \| None` | 否 | `null` | — | 主页匹配启发式得分（原型参考值） |
+| `description` | `str \| None` | 否 | `null` | — |  |
+| `language` | `str \| None` | 否 | `null` | — |  |
+| `stars` | `int \| None` | 否 | `null` | — |  |
+
 ### `InterviewConfig`
 
-- 来源：`backend/app/models/schemas.py:278`
+- 来源：`backend/app/models/schemas.py:358`
 - 说明：面试配置（SRS I4）：{style, difficulty, position}。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -238,7 +280,7 @@
 
 ### `InterviewCreated`
 
-- 来源：`backend/app/models/schemas.py:286`
+- 来源：`backend/app/models/schemas.py:366`
 - 说明：POST /interviews 202 响应。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -248,7 +290,7 @@
 
 ### `InterviewSummary`
 
-- 来源：`backend/app/models/schemas.py:293`
+- 来源：`backend/app/models/schemas.py:373`
 - 说明：GET /interviews 列表项（首页历史面试）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -262,7 +304,7 @@
 
 ### `InterviewDetail`
 
-- 来源：`backend/app/models/schemas.py:306`
+- 来源：`backend/app/models/schemas.py:386`
 - 说明：GET /interviews/{id}：向导页轮询用（Plan §7）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -277,12 +319,15 @@
 | `report_status` | `str` | 是 | `必填` | — |  |
 | `generating` | `bool` | 是 | `必填` | — |  |
 | `repo_urls` | `list[str] \| None` | 否 | `null` | — |  |
+| `repo_candidates` | `list[app.models.schemas.RepoCandidate] \| None` | 否 | `null` | — |  |
+| `homepage_urls` | `list[str] \| None` | 否 | `null` | — |  |
 | `profile` | `app.models.schemas.ResumeProfile \| None` | 否 | `null` | — |  |
 | `project_reports` | `list[app.models.schemas.ProjectReport] \| None` | 否 | `null` | — |  |
 | `verification_items` | `list[app.models.schemas.VerificationItem] \| None` | 否 | `null` | — |  |
 | `persona` | `app.models.schemas.Persona \| None` | 否 | `null` | — |  |
 | `directions` | `list[app.models.schemas.QuestionDirection] \| None` | 否 | `null` | — |  |
 | `config` | `app.models.schemas.InterviewConfig \| None` | 否 | `null` | — |  |
+| `queue_position` | `int \| None` | 否 | `null` | — |  |
 | `warnings` | `list[dict] \| None` | 否 | `null` | — |  |
 | `total_score` | `float \| None` | 否 | `null` | — |  |
 | `created_at` | `datetime` | 是 | `必填` | — |  |
@@ -291,7 +336,7 @@
 
 ### `ProfileConfirmRequest`
 
-- 来源：`backend/app/models/schemas.py:334`
+- 来源：`backend/app/models/schemas.py:417`
 - 说明：PUT /interviews/{id}/profile：确认画像 + 面试配置（Plan §6.1 ②）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -299,9 +344,29 @@
 | `profile` | `ResumeProfile` | 是 | `必填` | — |  |
 | `config` | `InterviewConfig` | 是 | `必填` | — |  |
 
+### `RepoProjectMatch`
+
+- 来源：`backend/app/models/schemas.py:424`
+- 说明：用户手动把候选仓库关联到画像项目（候选 >3 时的“自己匹配项目”）。
+
+| 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
+| --- | --- | :-: | --- | --- | --- |
+| `url` | `str` | 是 | `必填` | — | 选中的 GitHub 仓库地址 |
+| `project_id` | `str \| None` | 否 | `null` | — | 关联的画像项目 id（P1..Pn） |
+
+### `RepoSelectionRequest`
+
+- 来源：`backend/app/models/schemas.py:433`
+- 说明：PUT /interviews/{id}/repos：用户补填/选择仓库并重新触发项目分析。
+
+| 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
+| --- | --- | :-: | --- | --- | --- |
+| `repo_urls` | `list[str]` | 否 | `PydanticUndefined` | — | 1~3 个 GitHub 公开仓库地址 |
+| `project_matches` | `list[app.models.schemas.RepoProjectMatch]` | 否 | `PydanticUndefined` | — | 可选：用户手动指定的 仓库↔画像项目 对应关系 |
+
 ### `RetryAccepted`
 
-- 来源：`backend/app/models/schemas.py:341`
+- 来源：`backend/app/models/schemas.py:443`
 - 说明：POST /interviews/{id}/retry/{task} 202 响应。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -312,7 +377,7 @@
 
 ### `AnswerRequest`
 
-- 来源：`backend/app/models/schemas.py:349`
+- 来源：`backend/app/models/schemas.py:451`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -322,7 +387,7 @@
 
 ### `AnswerVerification`
 
-- 来源：`backend/app/models/schemas.py:357`
+- 来源：`backend/app/models/schemas.py:459`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -333,7 +398,7 @@
 
 ### `MessageOut`
 
-- 来源：`backend/app/models/schemas.py:364`
+- 来源：`backend/app/models/schemas.py:466`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -355,7 +420,7 @@
 
 ### `ReportReferences`
 
-- 来源：`backend/app/models/schemas.py:387`
+- 来源：`backend/app/models/schemas.py:489`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -364,7 +429,7 @@
 
 ### `DimensionDraft`
 
-- 来源：`backend/app/models/schemas.py:394`
+- 来源：`backend/app/models/schemas.py:496`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -376,7 +441,7 @@
 
 ### `StagePerformance`
 
-- 来源：`backend/app/models/schemas.py:400`
+- 来源：`backend/app/models/schemas.py:502`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -385,7 +450,7 @@
 
 ### `ReportIssue`
 
-- 来源：`backend/app/models/schemas.py:405`
+- 来源：`backend/app/models/schemas.py:507`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -395,7 +460,7 @@
 
 ### `Improvement`
 
-- 来源：`backend/app/models/schemas.py:409`
+- 来源：`backend/app/models/schemas.py:511`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -405,7 +470,7 @@
 
 ### `ReportDraft`
 
-- 来源：`backend/app/models/schemas.py:415`
+- 来源：`backend/app/models/schemas.py:517`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -418,7 +483,7 @@
 
 ### `ReportDimension`
 
-- 来源：`backend/app/models/schemas.py:435`
+- 来源：`backend/app/models/schemas.py:537`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -432,7 +497,7 @@
 
 ### `MessageCitation`
 
-- 来源：`backend/app/models/schemas.py:440`
+- 来源：`backend/app/models/schemas.py:542`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -445,7 +510,7 @@
 
 ### `EvidenceCitation`
 
-- 来源：`backend/app/models/schemas.py:449`
+- 来源：`backend/app/models/schemas.py:551`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -458,7 +523,7 @@
 
 ### `InterviewReport`
 
-- 来源：`backend/app/models/schemas.py:458`
+- 来源：`backend/app/models/schemas.py:560`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -514,12 +579,14 @@
 | `status` | `VARCHAR(20)` | 否 | 否 | 否 | preparing | 'preparing' | — |
 | `stage` | `INTEGER` | 否 | 否 | 否 | 1 | 1 | — |
 | `parse_status` | `VARCHAR(10)` | 否 | 否 | 否 | pending | 'pending' | — |
-| `analysis_status` | `VARCHAR(10)` | 否 | 否 | 否 | pending | 'pending' | — |
+| `analysis_status` | `VARCHAR(16)` | 否 | 否 | 否 | pending | 'pending' | — |
 | `research_status` | `VARCHAR(10)` | 否 | 否 | 否 | pending | 'pending' | — |
 | `init_status` | `VARCHAR(10)` | 否 | 否 | 否 | pending | 'pending' | — |
 | `report_status` | `VARCHAR(10)` | 否 | 否 | 否 | pending | 'pending' | — |
 | `resume_path` | `VARCHAR(255)` | 是 | 否 | 否 |  |  | — |
 | `repo_urls` | `JSON` | 是 | 否 | 否 |  |  | — |
+| `repo_candidates` | `JSON` | 是 | 否 | 否 |  |  | — |
+| `homepage_urls` | `JSON` | 是 | 否 | 否 |  |  | — |
 | `profile` | `JSON` | 是 | 否 | 否 |  |  | — |
 | `project_reports` | `JSON` | 是 | 否 | 否 |  |  | — |
 | `verification_items` | `JSON` | 是 | 否 | 否 |  |  | — |
@@ -530,6 +597,7 @@
 | `total_score` | `NUMERIC(4, 1)` | 是 | 否 | 否 |  |  | — |
 | `token_usage` | `JSON` | 是 | 否 | 否 |  |  | — |
 | `generating` | `BOOLEAN` | 否 | 否 | 否 | False | 0 | — |
+| `generation_id` | `INTEGER` | 否 | 否 | 否 | 0 | 0 | — |
 | `uses_free_quota` | `BOOLEAN` | 否 | 否 | 否 | False | 0 | — |
 | `warnings` | `JSON` | 是 | 否 | 否 |  |  | — |
 | `created_at` | `DATETIME` | 否 | 否 | 否 | _now() | CURRENT_TIMESTAMP(3) | — |
@@ -539,7 +607,7 @@
 
 ### `messages`
 
-- 来源：`backend/app/models/orm.py:175`
+- 来源：`backend/app/models/orm.py:183`
 
 | 列 | 类型 | 可空 | 主键 | 唯一 | 默认 | 数据库默认 | 外键 |
 | --- | --- | :-: | :-: | :-: | --- | --- | --- |

@@ -150,6 +150,42 @@ class GitHubClient:
             "html_url": data.get("html_url"),
         }
 
+    def list_user_repos(self, username: str, *, limit: int = 100) -> list[dict[str, Any]]:
+        """列出用户公开仓库（用于简历仅提供 GitHub 主页时的候选匹配）。
+
+        只取公开仓库，按最近更新排序；最多返回 ``limit`` 条（上限 100），
+        fork 也包含但带 ``fork`` 标记供匹配降权。用户名不存在/网络失败按统一错误码抛出。
+        """
+        per_page = max(1, min(limit, 100))
+        try:
+            data = self._request(
+                "GET",
+                f"/users/{username}/repos",
+                params={"per_page": per_page, "sort": "updated", "type": "owner"},
+            ).json()
+        except AppError as exc:
+            if exc.code == NOT_FOUND:
+                raise AppError(NOT_FOUND, f"GitHub 用户 {username} 不存在", status=404) from exc
+            raise
+        if not isinstance(data, list):
+            return []
+        repos: list[dict[str, Any]] = []
+        for item in data[:per_page]:
+            repos.append({
+                "name": item.get("name"),
+                "full_name": item.get("full_name"),
+                "description": item.get("description"),
+                "html_url": item.get("html_url"),
+                "topics": item.get("topics") or [],
+                "language": item.get("language"),
+                "stars": item.get("stargazers_count"),
+                "forks": item.get("forks_count"),
+                "fork": bool(item.get("fork")),
+                "pushed_at": item.get("pushed_at"),
+                "default_branch": item.get("default_branch") or "main",
+            })
+        return repos
+
     def get_repo(self, owner: str, repo: str) -> dict[str, Any]:
         """仓库元数据；不存在/私有 → 42201（SRS O4）。"""
         try:

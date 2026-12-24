@@ -116,7 +116,7 @@ class Interview(Base):
         String(10), default="pending", server_default=text("'pending'"), nullable=False
     )
     analysis_status: Mapped[str] = mapped_column(
-        String(10), default="pending", server_default=text("'pending'"), nullable=False
+        String(16), default="pending", server_default=text("'pending'"), nullable=False
     )
     research_status: Mapped[str] = mapped_column(
         String(10), default="pending", server_default=text("'pending'"), nullable=False
@@ -130,7 +130,11 @@ class Interview(Base):
 
     # uploads/{uuid}{ext}；30 天后删除文件并置空
     resume_path: Mapped[str | None] = mapped_column(String(255))
-    repo_urls: Mapped[list | None] = mapped_column(JSON)  # 1~3 个公开仓库地址
+    repo_urls: Mapped[list | None] = mapped_column(JSON)  # 当前绑定/分析的 1~3 个公开仓库地址
+    # 简历抽取/主页匹配得到的仓库候选（url/source/project_id/score/description/language/stars）
+    repo_candidates: Mapped[list | None] = mapped_column(JSON)
+    # 简历中识别到的 GitHub 个人主页地址（仅主页时用于列出用户公开仓库）
+    homepage_urls: Mapped[list | None] = mapped_column(JSON)
 
     # D1~D5 结构化产物（契约见 schemas.py）
     profile: Mapped[dict | None] = mapped_column(JSON)  # D1 简历画像
@@ -147,6 +151,10 @@ class Interview(Base):
 
     generating: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("0"), nullable=False
+    )
+    # P5 停止生成：每次预约生成递增；取消/新生成使旧任务 token 失效，旧任务禁止写回
+    generation_id: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
     )
     uses_free_quota: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("0"), nullable=False

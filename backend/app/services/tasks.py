@@ -101,30 +101,76 @@ def merge_token_usage(interview_id: int, input_tokens: int, output_tokens: int) 
 def advance_after_preparation(interview_id: int) -> None:
     """简历解析与项目分析都「成功结束」后，把状态推进到 awaiting_confirm。
 
-    结束的定义（Plan §6.1 ①）：parse 为 done，analysis 为 done/partial
-    （部分仓库失败不影响确认画像）；任一 failed 则停在 preparing，等用户重试。
+    结束的定义（Plan §6.1 ①）：parse 为 done，analysis 为 done/partial/needs_repos
+    （部分失败或缺少仓库不影响确认画像；needs_repos 时用户仍可确认进入面试，
+    也可在准备页补填/选择仓库后重新触发分析）；任一 failed 则停在 preparing，等用户重试。
     """
     with task_session() as db:
         statement = select(Interview).where(Interview.id == interview_id).with_for_update()
         interview = db.execute(statement).scalar_one_or_none()
         if interview is None or interview.status != "preparing":
             return
-        if interview.parse_status == "done" and interview.analysis_status in ("done", "partial"):
+        if interview.parse_status == "done" and interview.analysis_status in (
+            "done", "partial", "needs_repos"
+        ):
             interview.status = "awaiting_confirm"
             db.commit()
             log.info("准备阶段完成，进入待确认：interview_id=%s", interview_id)
 
 
 def run_preparation_tasks(interview_id: int) -> None:
-    """POST /interviews 的后台任务：简历解析 ∥ 项目分析，完成后推进状态。"""
-    from app.services.project_analysis import run_analysis
-    from app.services.resume_parser import run_parse
+    """POST /interviews 的后台任务。
+
+    第 1 阶段抽取简历纯文本；之后两个分支并发：
+      A. LLM 解析画像；
+      B. 正则抽取 GitHub 地址 → 校验归一化 → 并发分析仓库（或主页列仓库候选）。
+    两分支汇合后合并 LLM projects[].repo_url 补充候选、回填关联项目并推进状态。
+    """
+    from app.core.errors import AppError
+    from app.services.project_analysis import finalize_repo_candidates, run_analysis
+    from app.services.resume_parser import (
+        extract_resume_text_for_task,
+        record_parse_failure,
+        run_parse,
+    )
+
+    try:
+        text = extract_resume_text_for_task(interview_id)
+    except AppError as exc:
+        record_parse_failure(interview_id, exc.code, exc.message)
+        _fail_analysis_after_extract_error(interview_id, exc.message, exc.code)
+        return
+    except Exception as exc:  # noqa: BLE001 —— 后台任务兜底
+        log.exception("准备阶段抽取简历文本异常：interview_id=%s", interview_id)
+        message = f"简历解析异常：{exc}"
+        record_parse_failure(interview_id, None, message)
+        _fail_analysis_after_extract_error(interview_id, message, None)
+        return
 
     _run_parallel(
-        lambda: run_parse(interview_id),
-        lambda: run_analysis(interview_id),
+        lambda: run_parse(interview_id, text=text),
+        lambda: run_analysis(interview_id, text=text),
     )
+    try:
+        finalize_repo_candidates(interview_id)
+    except Exception as exc:  # noqa: BLE001 —— 候选合并失败不应阻断确认画像
+        log.exception("准备阶段候选仓库收尾异常：interview_id=%s", interview_id)
+        with task_session() as db:
+            add_warning(db, interview_id, "analysis", f"候选仓库收尾异常：{exc}")
     advance_after_preparation(interview_id)
+
+
+def _fail_analysis_after_extract_error(
+    interview_id: int, message: str, code: int | None
+) -> None:
+    """第 1 阶段文本抽取失败时项目分析也无法提取地址，标 failed 供后续重试。"""
+    with task_session() as db:
+        interview = db.get(Interview, interview_id)
+        if interview is not None:
+            interview.analysis_status = "failed"
+            db.commit()
+    with task_session() as db:
+        add_warning(db, interview_id, "analysis", f"简历文本抽取失败，未进行项目分析：{message}", code)
 
 
 def run_confirmation_tasks(interview_id: int) -> None:
@@ -143,9 +189,14 @@ def run_confirmation_tasks(interview_id: int) -> None:
 def retry_task(interview_id: int, task: str) -> None:
     """POST /interviews/{id}/retry/{task} 的后台任务。"""
     if task == "parse":
+        from app.services.project_analysis import finalize_repo_candidates
         from app.services.resume_parser import run_parse
 
         run_parse(interview_id)
+        try:
+            finalize_repo_candidates(interview_id)
+        except Exception:  # noqa: BLE001
+            log.exception("重试解析后合并候选仓库异常：interview_id=%s", interview_id)
         advance_after_preparation(interview_id)
     elif task == "analysis":
         from app.services.project_analysis import run_analysis

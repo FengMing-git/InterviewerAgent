@@ -34,6 +34,7 @@ import type {
   Persona,
   ProjectReport,
   QuestionDirection,
+  RepoProjectMatch,
   ResumeProfile,
   TaskStatus,
   VerificationItem,
@@ -62,6 +63,10 @@ function needsPoll(detail: InterviewDetail | null): boolean {
   if (detail.status === "preparing") {
     return busy(detail.parse_status) || busy(detail.analysis_status);
   }
+  if (detail.status === "awaiting_confirm") {
+    // 用户可能在待确认阶段补填/选择仓库重新触发分析
+    return busy(detail.analysis_status);
+  }
   // P2：初始化与核验并行；ready 后核验可能仍在进行（不阻塞开始）
   if (detail.status === "initializing") {
     return busy(detail.init_status) || busy(detail.research_status);
@@ -78,6 +83,8 @@ function PrepareWizard() {
   const [detail, setDetail] = useState<InterviewDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
+  const [submittingRepos, setSubmittingRepos] = useState(false);
+  const [repoModalDismissedFor, setRepoModalDismissedFor] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -125,6 +132,29 @@ function PrepareWizard() {
     }
   }
 
+  async function submitRepos(urls: string[], matches: RepoProjectMatch[] = []) {
+    if (!id) return;
+    setSubmittingRepos(true);
+    setError(null);
+    try {
+      await api(`/interviews/${id}/repos`, {
+        method: "PUT",
+        json: { repo_urls: urls, project_matches: matches },
+      });
+      setDetail((prev) =>
+        prev
+          ? { ...prev, repo_urls: urls, analysis_status: "running" as TaskStatus, project_reports: null }
+          : prev,
+      );
+      setRepoModalDismissedFor(detail?.id ?? null);
+      void load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "提交仓库失败");
+    } finally {
+      setSubmittingRepos(false);
+    }
+  }
+
   if (!id) {
     return (
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-12">
@@ -155,6 +185,10 @@ function PrepareWizard() {
   }
 
   const step = detail.status === "preparing" ? 1 : detail.status === "awaiting_confirm" ? 2 : 3;
+  const needsRepoAction =
+    detail.analysis_status === "needs_repos" &&
+    (detail.status === "preparing" || detail.status === "awaiting_confirm");
+  const repoModalOpen = needsRepoAction && repoModalDismissedFor !== detail.id;
 
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10">
@@ -177,11 +211,22 @@ function PrepareWizard() {
       <div className="mt-6 space-y-6">
         <TaskPanel detail={detail} retrying={retrying} onRetry={retry} />
 
+        {needsRepoAction && !repoModalOpen ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
+            <span className="text-muted-foreground">项目分析缺少可分析的 GitHub 仓库</span>
+            <Button variant="outline" size="sm" onClick={() => setRepoModalDismissedFor(null)}>
+              打开仓库弹窗
+            </Button>
+          </div>
+        ) : null}
+
         <ProjectReportsSection detail={detail} />
 
         {step >= 2 && detail.profile ? (
           <ProfileEditor
-            key={detail.status === "awaiting_confirm" ? "editing" : "confirmed"}
+            key={`${detail.status === "awaiting_confirm" ? "editing" : "confirmed"}-${(detail.profile.projects ?? [])
+              .map((p) => p.repo_url ?? "")
+              .join("|")}`}
             detail={detail}
             onConfirmed={setDetail}
           />
@@ -191,6 +236,15 @@ function PrepareWizard() {
 
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
       </div>
+
+      {repoModalOpen ? (
+        <RepoNeedsModal
+          detail={detail}
+          submitting={submittingRepos}
+          onClose={() => setRepoModalDismissedFor(detail.id)}
+          onSubmit={submitRepos}
+        />
+      ) : null}
     </main>
   );
 }
@@ -268,7 +322,7 @@ function TaskPanel({
         <CardDescription>
           {confirmed
             ? "面试官初始化与联网核验并行执行；初始化完成即可开始面试，核验不阻塞"
-            : "简历解析与项目分析并行执行，完成后进入第 2 步确认画像"}
+            : "先抽取简历文本，再并行解析画像与识别/分析 GitHub 仓库；完成后进入第 2 步确认画像"}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -328,14 +382,276 @@ function TaskPanel({
 }
 
 /* -------------------------------------------------------------------------- */
+/* needs_repos：补填/选择仓库重新触发分析                                       */
+/* -------------------------------------------------------------------------- */
+const SOURCE_LABELS: Record<string, string> = {
+  resume_regex: "简历文本",
+  llm_profile: "画像补充",
+  homepage_match: "GitHub 主页候选",
+  manual: "手动填写",
+};
+
+function RepoNeedsModal({
+  detail,
+  submitting,
+  onClose,
+  onSubmit,
+}: {
+  detail: InterviewDetail;
+  submitting: boolean;
+  onClose: () => void;
+  onSubmit: (urls: string[], matches: RepoProjectMatch[]) => void;
+}) {
+  const candidates = detail.repo_candidates ?? [];
+  const projects = detail.profile?.projects ?? [];
+  // 候选超过 3 个且存在画像项目时：由用户自己把仓库匹配到项目
+  const projectMode = candidates.length > 3 && projects.length > 0;
+  const [selected, setSelected] = useState<string[]>(() => detail.repo_urls ?? []);
+  const [assignments, setAssignments] = useState<Record<string, string>>({});
+  const [manual, setManual] = useState<string[]>([""]);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const assignedUrls = Object.values(assignments).filter(Boolean);
+  const total = [
+    ...(projectMode ? assignedUrls : selected),
+    ...manual.map((u) => u.trim()).filter(Boolean),
+  ].filter((u, i, arr) => arr.findIndex((x) => x.toLowerCase() === u.toLowerCase()) === i);
+  const projectMatches: RepoProjectMatch[] = projectMode
+    ? Object.entries(assignments)
+        .filter(([, url]) => Boolean(url))
+        .map(([project_id, url]) => ({ url, project_id }))
+    : [];
+
+  function toggle(url: string) {
+    setLocalError(null);
+    if (selected.some((u) => u.toLowerCase() === url.toLowerCase())) {
+      setSelected(selected.filter((u) => u.toLowerCase() !== url.toLowerCase()));
+      return;
+    }
+    const manualCount = manual.map((u) => u.trim()).filter(Boolean).length;
+    if (selected.length + manualCount >= 3) {
+      setLocalError("最多选择/填写 3 个仓库");
+      return;
+    }
+    setSelected([...selected, url]);
+  }
+
+  function assign(projectId: string, url: string) {
+    setLocalError(null);
+    setAssignments({ ...assignments, [projectId]: url });
+  }
+
+  function submit() {
+    setLocalError(null);
+    if (total.length === 0) {
+      setLocalError("请至少选择/匹配或填写 1 个 GitHub 仓库地址");
+      return;
+    }
+    if (total.length > 3) {
+      setLocalError("最多关联/填写 3 个仓库地址");
+      return;
+    }
+    onSubmit(total, projectMatches);
+  }
+
+  const description = projectMode
+    ? "候选仓库超过 3 个，请为简历项目手动匹配对应仓库（最多关联 3 个）。不填写也可以直接确认画像进入面试。"
+    : candidates.length > 0
+      ? "未能自动匹配到可分析的仓库，请从候选中选择或手动补填 1~3 个仓库后重新分析；不填写也可以直接确认画像进入面试。"
+      : "未从简历中识别到可分析的 GitHub 仓库，请补填 1~3 个仓库后重新分析；不填写也可以直接确认画像进入面试。";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="repo-needs-title"
+        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border bg-background shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b p-5">
+          <div>
+            <h2 id="repo-needs-title" className="text-lg font-semibold">
+              补充 GitHub 仓库
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+          </div>
+          <Button variant="ghost" size="icon-sm" aria-label="关闭弹窗" onClick={onClose}>
+            ×
+          </Button>
+        </div>
+
+        <div className="space-y-5 overflow-y-auto p-5">
+          {detail.homepage_urls && detail.homepage_urls.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              识别到 GitHub 主页：{" "}
+              {detail.homepage_urls.map((url) => (
+                <a
+                  key={url}
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mr-2 font-mono underline-offset-2 hover:text-primary hover:underline"
+                >
+                  {url.replace("https://github.com/", "")}
+                </a>
+              ))}
+            </p>
+          )}
+
+          {projectMode ? (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-muted-foreground">
+                简历项目 → 匹配仓库
+              </p>
+              <div className="space-y-2">
+                {projects.map((project) => (
+                  <div key={project.id} className="rounded-lg border p-3">
+                    <div className="mb-1.5 flex flex-wrap items-center gap-2 text-sm">
+                      <Badge variant="secondary">{project.id}</Badge>
+                      <span className="font-medium">{project.name}</span>
+                    </div>
+                    <select
+                      value={assignments[project.id] ?? ""}
+                      onChange={(e) => assign(project.id, e.target.value)}
+                      className="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring dark:bg-input/30"
+                    >
+                      <option value="">不关联仓库</option>
+                      {candidates.map((c) => (
+                        <option key={c.url} value={c.url}>
+                          {c.url.replace("https://github.com/", "")}
+                          {c.project_id === project.id ? "（系统建议）" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : candidates.length > 0 ? (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-muted-foreground">候选仓库（最多选 3 个）</p>
+              <ul className="space-y-2">
+                {candidates.map((c) => {
+                  const checked = selected.some((u) => u.toLowerCase() === c.url.toLowerCase());
+                  const repoName = c.url.replace("https://github.com/", "");
+                  return (
+                    <li key={c.url} className="rounded-lg border p-2.5 text-sm">
+                      <label className="flex cursor-pointer items-start gap-2">
+                        <input
+                          type="checkbox"
+                          className="mt-1 size-4 accent-primary"
+                          checked={checked}
+                          onChange={() => toggle(c.url)}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-2">
+                            <a
+                              href={c.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-mono text-xs font-medium hover:text-primary"
+                            >
+                              {repoName}
+                            </a>
+                            <Badge variant="outline">{SOURCE_LABELS[c.source] ?? c.source}</Badge>
+                            {c.project_id && (
+                              <Badge variant="info">
+                                可能对应 {c.project_id}
+                                {c.project_name ? ` · ${c.project_name}` : ""}
+                              </Badge>
+                            )}
+                            {typeof c.score === "number" && c.score > 0 && (
+                              <span className="text-[10px] text-muted-foreground">
+                                score {c.score.toFixed(2)}
+                              </span>
+                            )}
+                          </span>
+                          {(c.description || c.language) && (
+                            <span className="mt-1 block text-xs text-muted-foreground">
+                              {[c.language, c.description].filter(Boolean).join(" · ")}
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-muted-foreground">
+              {projectMode ? "补充其他仓库地址（不关联项目）" : "或补填仓库地址"}
+            </p>
+            {manual.map((value, index) => (
+              <div key={index} className="flex gap-2">
+                <Input
+                  value={value}
+                  placeholder="https://github.com/<owner>/<repo>"
+                  inputMode="url"
+                  autoComplete="off"
+                  onChange={(e) => {
+                    setLocalError(null);
+                    setManual(manual.map((u, i) => (i === index ? e.target.value : u)));
+                  }}
+                />
+                {manual.length > 1 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="删除该仓库"
+                    onClick={() => setManual(manual.filter((_, i) => i !== index))}
+                  >
+                    ×
+                  </Button>
+                )}
+              </div>
+            ))}
+            {manual.length < 3 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setManual([...manual, ""])}
+              >
+                + 添加仓库
+              </Button>
+            )}
+          </div>
+
+          {localError && <p className="text-sm text-destructive">{localError}</p>}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t p-4">
+          <span className="mr-auto text-xs text-muted-foreground">
+            已选/关联 {total.length} / 3 个仓库；不填写不阻塞画像确认。
+          </span>
+          <Button variant="outline" disabled={submitting} onClick={onClose}>
+            稍后再说
+          </Button>
+          <Button disabled={submitting} onClick={submit}>
+            {submitting ? "正在提交……" : "重新分析所选仓库"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* 项目分析报告（D2）展示                                                      */
 /* -------------------------------------------------------------------------- */
 function ProjectReportsSection({ detail }: { detail: InterviewDetail }) {
   const reports = detail.project_reports;
   if (!reports?.length) return null;
-  const ready =
-    detail.analysis_status === "done" || detail.analysis_status === "partial";
-  if (!ready) return null;
+  const busy =
+    detail.analysis_status === "pending" || detail.analysis_status === "running";
+  if (busy) return null;
 
   return (
     <Card>

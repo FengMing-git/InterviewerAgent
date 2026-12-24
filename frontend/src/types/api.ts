@@ -7,7 +7,7 @@
 // 面试准备流程（P1：D1/D2；P2：D3 核验条目 / D4 人设 / D5 提问方向）
 // --------------------------------------------------------------------------- //
 
-export type TaskStatus = "pending" | "running" | "done" | "partial" | "failed";
+export type TaskStatus = "pending" | "running" | "done" | "partial" | "failed" | "needs_repos";
 
 export type InterviewStatus =
   | "preparing"
@@ -92,6 +92,20 @@ export interface ProjectReport {
   related_project_id?: string | null;
 }
 
+export type RepoSource = "resume_regex" | "llm_profile" | "homepage_match" | "manual";
+
+/** 仓库候选（简历地址抽取 / GitHub 主页匹配 / 手工补填） */
+export interface RepoCandidate {
+  url: string;
+  source: RepoSource;
+  project_id?: string | null;
+  project_name?: string | null;
+  score?: number | null;
+  description?: string | null;
+  language?: string | null;
+  stars?: number | null;
+}
+
 export interface InterviewConfig {
   style: "严谨" | "温和" | "犀利";
   difficulty: 1 | 2 | 3;
@@ -125,7 +139,7 @@ export interface VerificationItem {
 export interface Persona {
   name: string;
   style: string;
-  difficulty: number;
+  difficulty: 1 | 2 | 3;
   position: string;
   opening: string;
 }
@@ -170,12 +184,15 @@ export interface InterviewDetail {
   report_status: TaskStatus;
   generating: boolean;
   repo_urls: string[] | null;
+  repo_candidates: RepoCandidate[] | null;
+  homepage_urls: string[] | null;
   profile: ResumeProfile | null;
   project_reports: ProjectReport[] | null;
   verification_items: VerificationItem[] | null;
   persona: Persona | null;
   directions: QuestionDirection[] | null;
   config: InterviewConfig | null;
+  queue_position: number | null;
   warnings: WarningItem[] | null;
   total_score?: number | null;
   created_at: string;
@@ -197,6 +214,16 @@ export interface RetryAccepted {
   id: number;
   task: string;
   status: InterviewStatus;
+}
+
+export interface RepoProjectMatch {
+  url: string;
+  project_id?: string | null;
+}
+
+export interface RepoSelectionRequest {
+  repo_urls: string[];
+  project_matches?: RepoProjectMatch[];
 }
 
 export interface AnswerRequest {
@@ -306,6 +333,22 @@ export interface UserOut {
   display_name: string | null;
   target_position: string | null;
   has_custom_llm: boolean;
+  llm_base_url: string | null;
+  llm_model: string | null;
   quota_date: string | null;
   quota_used: number;
+  quota_remaining: number;
+}
+
+export interface LLMConfigUpdate {
+  base_url: string;
+  model: string;
+  api_key: string;
+}
+
+export interface StopGenerationResponse {
+  id: number;
+  status: InterviewStatus;
+  generating: boolean;
+  stopped: boolean;
 }

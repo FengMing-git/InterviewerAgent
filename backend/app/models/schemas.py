@@ -7,8 +7,10 @@ P2：D3 核验条目 / D4 人设 / D5 提问方向；P3 面试消息；P4 评估
 
 from __future__ import annotations
 
+import ipaddress
 from datetime import date, datetime
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
@@ -49,8 +51,65 @@ class UserOut(BaseModel):
     display_name: str | None = None
     target_position: str | None = None
     has_custom_llm: bool = False
+    # 只暴露非敏感配置状态；API Key 永不回传（包括脱敏片段）
+    llm_base_url: str | None = None
+    llm_model: str | None = None
     quota_date: date | None = None
     quota_used: int = 0
+    quota_remaining: int = 0
+
+
+class LLMConfigUpdate(BaseModel):
+    """PUT /users/me/llm-config：用户自定义 OpenAI 兼容模型配置。
+
+    API Key 只在请求内存中出现，加密后入库，响应/日志不返回。
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    base_url: str = Field(min_length=1, max_length=255)
+    model: str = Field(min_length=1, max_length=128)
+    api_key: str = Field(min_length=1, max_length=512)
+
+    @field_validator("base_url")
+    @classmethod
+    def _validate_base_url(cls, value: str) -> str:
+        try:
+            parsed = urlsplit(value)
+            host = parsed.hostname
+            parsed.port  # 触发非法端口校验
+        except ValueError as exc:
+            raise ValueError("base_url 不是合法 URL") from exc
+        if parsed.scheme.lower() != "https":
+            raise ValueError("base_url 必须以 https:// 开头")
+        if not host or parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError("base_url 只允许 https://<host>[:port][/path]，不得包含凭据、查询串或片段")
+        host_l = host.lower().rstrip(".")
+        if host_l == "localhost" or host_l.endswith(".local"):
+            raise ValueError("base_url 不允许指向本机或内网域名")
+        try:
+            ip = ipaddress.ip_address(host_l)
+        except ValueError:
+            ip = None
+        if ip is not None and not ip.is_global:
+            raise ValueError("base_url 不允许指向回环/内网/保留地址")
+        return value.rstrip("/")
+
+    @field_validator("model", "api_key")
+    @classmethod
+    def _non_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("不能为空")
+        return value.strip()
+
+
+class StopGenerationResponse(BaseModel):
+    """POST /interviews/{id}/stop：停止生成结果（幂等）。"""
+
+    id: int
+    status: str
+    generating: bool
+    stopped: bool
 
 
 class UserProfileUpdate(BaseModel):
@@ -269,6 +328,27 @@ class QuestionDirection(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
+# 仓库候选（简历地址抽取 / GitHub 主页匹配）
+# --------------------------------------------------------------------------- #
+RepoSource = Literal["resume_regex", "llm_profile", "homepage_match", "manual"]
+
+
+class RepoCandidate(BaseModel):
+    """仓库候选：url 统一为 https://github.com/<owner>/<repo>。"""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    url: str
+    source: RepoSource = "resume_regex"
+    project_id: str | None = Field(default=None, description="主页匹配到的画像项目 id（P1..）")
+    project_name: str | None = None
+    score: float | None = Field(default=None, description="主页匹配启发式得分（原型参考值）")
+    description: str | None = None
+    language: str | None = None
+    stars: int | None = None
+
+
+# --------------------------------------------------------------------------- #
 # 面试接口（api/interviews.py）
 # --------------------------------------------------------------------------- #
 # SRS I4：人设风格为枚举；难度 1~3 整数；岗位如 后端/前端/算法
@@ -318,12 +398,15 @@ class InterviewDetail(BaseModel):
     generating: bool
 
     repo_urls: list[str] | None = None
+    repo_candidates: list[RepoCandidate] | None = None
+    homepage_urls: list[str] | None = None
     profile: ResumeProfile | None = None
     project_reports: list[ProjectReport] | None = None
     verification_items: list[VerificationItem] | None = None  # D3
     persona: Persona | None = None  # D4
     directions: list[QuestionDirection] | None = None  # D5（含运行时字段）
     config: InterviewConfig | None = None
+    queue_position: int | None = None
     warnings: list[dict] | None = None
     total_score: float | None = None
     created_at: datetime
@@ -336,6 +419,25 @@ class ProfileConfirmRequest(BaseModel):
 
     profile: ResumeProfile
     config: InterviewConfig
+
+
+class RepoProjectMatch(BaseModel):
+    """用户手动把候选仓库关联到画像项目（候选 >3 时的“自己匹配项目”）。"""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    url: str = Field(description="选中的 GitHub 仓库地址")
+    project_id: str | None = Field(default=None, description="关联的画像项目 id（P1..Pn）")
+
+
+class RepoSelectionRequest(BaseModel):
+    """PUT /interviews/{id}/repos：用户补填/选择仓库并重新触发项目分析。"""
+
+    repo_urls: list[str] = Field(default_factory=list, description="1~3 个 GitHub 公开仓库地址")
+    project_matches: list[RepoProjectMatch] = Field(
+        default_factory=list,
+        description="可选：用户手动指定的 仓库↔画像项目 对应关系",
+    )
 
 
 class RetryAccepted(BaseModel):

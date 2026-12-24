@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import JWT_EXPIRE_HOURS, settings
+from app.config import (
+    JWT_EXPIRE_HOURS,
+    RATE_LIMIT_LOGIN_PER_IP,
+    RATE_LIMIT_REGISTER_PER_IP,
+    settings,
+)
 from app.core.db import get_db
 from app.core.errors import REGISTRATION_CLOSED, UNAUTHORIZED, USERNAME_TAKEN, AppError
 from app.core.logger import get_logger
+from app.core.rate_limit import enforce
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.orm import User
 from app.models.schemas import LoginRequest, RegisterRequest, TokenResponse
@@ -37,8 +43,11 @@ def _require_registration_enabled() -> None:
     status_code=201,
     dependencies=[Depends(_require_registration_enabled)],
 )
-def register(body: RegisterRequest, db: Session = Depends(get_db)) -> TokenResponse:
+def register(
+    request: Request, body: RegisterRequest, db: Session = Depends(get_db),
+) -> TokenResponse:
     """注册成功即视为登录（直接发 token，前端免二次跳转）。"""
+    enforce(request, "register", limit=RATE_LIMIT_REGISTER_PER_IP)
     exists = db.scalar(select(User.id).where(User.username == body.username))
     if exists:
         raise AppError(USERNAME_TAKEN, "用户名已被占用", status=409)
@@ -57,7 +66,10 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)) -> TokenRespo
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(body: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
+def login(
+    request: Request, body: LoginRequest, db: Session = Depends(get_db),
+) -> TokenResponse:
+    enforce(request, "login", limit=RATE_LIMIT_LOGIN_PER_IP)
     user = db.scalar(select(User).where(User.username == body.username))
     # 用户不存在与密码错误返回同一句话，避免账号枚举
     if user is None or not verify_password(body.password, user.password_hash):

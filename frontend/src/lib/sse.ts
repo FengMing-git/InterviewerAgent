@@ -12,8 +12,13 @@ type Events = {
 
 type StreamEvent = { [K in keyof Events]: { event: K; data: Events[K] } }[keyof Events];
 
-export async function postStream(path: string, json: unknown, onEvent: (event: StreamEvent) => void) {
-  const response = await apiRequest(path, { method: "POST", json });
+export async function postStream(
+  path: string,
+  json: unknown,
+  onEvent: (event: StreamEvent) => void,
+  signal?: AbortSignal,
+) {
+  const response = await apiRequest(path, { method: "POST", json, signal });
   if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
     throw new Error("服务器未返回面试事件流");
   }

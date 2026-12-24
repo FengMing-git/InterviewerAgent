@@ -22,8 +22,10 @@ engine = create_engine(
     echo=SQL_ECHO,
     pool_pre_ping=True,
     pool_recycle=3600,
-    pool_size=5,
-    max_overflow=10,
+    # P5 并发开始实验：每个 start 请求需要 1 条会话连接 + 1 条 MySQL 命名锁连接；
+    # 扩大连接池以容纳多用户并发（MySQL 默认 max_connections=151）。
+    pool_size=20,
+    max_overflow=40,
 )
 
 SessionLocal = sessionmaker(

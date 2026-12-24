@@ -12,15 +12,22 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Request, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import ALLOWED_EXTENSIONS, MAX_REPOS, UPLOAD_MAX_BYTES
+from app.config import (
+    ALLOWED_EXTENSIONS,
+    MAX_REPOS,
+    RATE_LIMIT_CREATE_INTERVIEW_PER_USER,
+    RATE_LIMIT_REPORT_RETRY_PER_USER,
+    UPLOAD_MAX_BYTES,
+)
 from app.core.db import get_db
 from app.core.deps import get_current_user, get_owned_interview
 from app.core.errors import PARAM_INVALID, RESUME_FORMAT_UNSUPPORTED, RESUME_TOO_LARGE, STATE_INVALID, AppError
 from app.core.logger import get_logger
+from app.core.rate_limit import enforce
 from app.models.orm import Interview, User
 from app.models.schemas import (
     InterviewConfig,
@@ -31,6 +38,8 @@ from app.models.schemas import (
     ProfileConfirmRequest,
     QuestionDirection,
     RetryAccepted,
+    RepoCandidate,
+    RepoSelectionRequest,
     ResumeProfile,
     VerificationItem,
     normalize_profile,
@@ -38,6 +47,7 @@ from app.models.schemas import (
 )
 from app.services import storage
 from app.services.interview_engine import lock_interview, require_idle
+from app.services.quota import queued_position
 from app.services.tasks import retry_task, run_confirmation_tasks, run_preparation_tasks
 
 log = get_logger(__name__)
@@ -56,13 +66,21 @@ _RETRY_ALLOWED_STATES: dict[str, tuple[str, ...]] = {
 
 @router.post("", response_model=InterviewCreated, status_code=202)
 def create_interview(
+    request: Request,
     background_tasks: BackgroundTasks,
     resume: Annotated[UploadFile, File(description="简历文件（pdf/docx/txt/md，≤10MB）")],
-    repo_urls: Annotated[list[str] | None, Form(description="GitHub 公开仓库地址，1~3 个")] = None,
+    repo_urls: Annotated[
+        list[str] | None,
+        Form(description="可选：手工指定 GitHub 公开仓库 1~3 个；不填则从简历文本自动识别"),
+    ] = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> InterviewCreated:
-    """上传简历 + 仓库地址 → 落盘建记录 → 后台并行「简历解析 ∥ 项目分析」。"""
+    """上传简历（仓库来源默认改为简历自动识别；仍兼容可选手工 repo_urls）。
+
+    落盘建记录后后台：抽文本 → 「LLM 简历解析 ∥ 正则抽地址+并发仓库分析」。
+    """
+    enforce(request, "create-interview", limit=RATE_LIMIT_CREATE_INTERVIEW_PER_USER, user_id=user.id)
     # ── 简历文件校验 ──────────────────────────────────────────────────────
     filename = resume.filename or ""
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -79,8 +97,8 @@ def create_interview(
     if len(data) > UPLOAD_MAX_BYTES:
         raise AppError(RESUME_TOO_LARGE, f"简历文件超过 {UPLOAD_MAX_BYTES // (1024 * 1024)} MB 上限", status=400)
 
-    # ── 仓库地址校验（SRS I3）───────────────────────────────────────────
-    urls = _validate_repo_urls(repo_urls)
+    # ── 仓库地址校验（可选手工覆盖；不填时由简历文本抽取）─────────────────
+    urls = _validate_repo_urls(repo_urls, required=False)
 
     # ── 落盘 + 建记录 ────────────────────────────────────────────────────
     relative_path = storage.save_resume(data, dotted)
@@ -106,6 +124,86 @@ def create_interview(
     return InterviewCreated(id=interview.id, status=interview.status)
 
 
+@router.put("/{interview_id}/repos", response_model=RetryAccepted, status_code=202)
+def update_interview_repos(
+    body: RepoSelectionRequest,
+    background_tasks: BackgroundTasks,
+    interview: Interview = Depends(get_owned_interview),
+    db: Session = Depends(get_db),
+) -> RetryAccepted:
+    """用户补填/选择 1~3 个仓库后重新触发项目分析（needs_repos / 候选选择场景）。"""
+    if interview.status not in ("preparing", "awaiting_confirm"):
+        raise AppError(
+            STATE_INVALID,
+            "当前状态不允许修改仓库地址",
+            detail={"status": interview.status},
+            status=422,
+        )
+    if interview.analysis_status in ("pending", "running"):
+        raise AppError(
+            STATE_INVALID,
+            "项目分析正在进行中，请等待当前任务结束",
+            detail={"analysis_status": interview.analysis_status},
+            status=422,
+        )
+    urls = _validate_repo_urls(body.repo_urls, required=True)
+    urls_lower = {u.lower() for u in urls}
+    profile = dict(interview.profile) if interview.profile else None
+    projects = list((profile or {}).get("projects") or [])
+    project_by_id = {str(p.get("id")): p for p in projects if p.get("id")}
+    # 用户手动匹配：只接受本次选中仓库 + 本场画像中存在的项目 id
+    project_to_url: dict[str, str] = {}
+    url_to_project: dict[str, tuple[str, str]] = {}
+    for match in body.project_matches:
+        url = (match.url or "").strip()
+        pid = (match.project_id or "").strip()
+        if not url or url.lower() not in urls_lower:
+            continue
+        project = project_by_id.get(pid)
+        if project is None:
+            continue
+        project_to_url[pid] = url
+        url_to_project[url.lower()] = (pid, str(project.get("name") or ""))
+    if profile is not None and project_to_url:
+        for project in projects:
+            pid = str(project.get("id") or "")
+            if pid in project_to_url:
+                project["repo_url"] = project_to_url[pid]
+        profile["projects"] = projects
+        interview.profile = profile
+    candidates = list(interview.repo_candidates or [])
+    seen = {str(c.get("url") or "").lower() for c in candidates if c.get("url")}
+    for url in urls:
+        assigned = url_to_project.get(url.lower())
+        if url.lower() not in seen:
+            seen.add(url.lower())
+            candidates.append(
+                {
+                    "url": url,
+                    "source": "manual",
+                    "project_id": assigned[0] if assigned else None,
+                    "project_name": assigned[1] if assigned else None,
+                    "score": None,
+                    "description": None,
+                    "language": None,
+                    "stars": None,
+                }
+            )
+        elif assigned:
+            for candidate in candidates:
+                if str(candidate.get("url") or "").lower() == url.lower():
+                    candidate["project_id"] = assigned[0]
+                    candidate["project_name"] = assigned[1]
+    interview.repo_urls = urls
+    interview.repo_candidates = candidates or None
+    interview.project_reports = None
+    interview.analysis_status = "pending"
+    db.commit()
+    background_tasks.add_task(retry_task, interview.id, "analysis")
+    log.info("用户提交仓库选择：interview_id=%s 仓库 %d 个", interview.id, len(urls))
+    return RetryAccepted(id=interview.id, task="analysis", status=interview.status)
+
+
 @router.get("", response_model=list[InterviewSummary])
 def list_interviews(
     user: User = Depends(get_current_user),
@@ -123,9 +221,10 @@ def list_interviews(
 @router.get("/{interview_id}", response_model=InterviewDetail)
 def get_interview(
     interview: Interview = Depends(get_owned_interview),
+    db: Session = Depends(get_db),
 ) -> InterviewDetail:
     """详情：五个任务状态 + D1/D2（向导页轮询本接口，Plan §7）。"""
-    return _detail(interview)
+    return _detail(interview, db)
 
 
 @router.put("/{interview_id}/profile", response_model=InterviewDetail)
@@ -159,17 +258,20 @@ def confirm_profile(
 
     # 后台：面试官初始化 ∥ 联网核验（Plan §6.1 ②）
     background_tasks.add_task(run_confirmation_tasks, interview.id)
-    return _detail(interview)
+    return _detail(interview, db)
 
 
 @router.post("/{interview_id}/retry/{task}", response_model=RetryAccepted, status_code=202)
 def retry_interview_task(
     task: str,
+    request: Request,
     background_tasks: BackgroundTasks,
     interview: Interview = Depends(get_owned_interview),
     db: Session = Depends(get_db),
 ) -> RetryAccepted:
     """重试失败的后台任务（Plan §6.7 / §7）。"""
+    if task in ("report", "research", "init"):
+        enforce(request, "report", limit=RATE_LIMIT_REPORT_RETRY_PER_USER, user_id=interview.user_id)
     if task not in _RETRY_ALLOWED_STATES:
         raise AppError(
             PARAM_INVALID,
@@ -218,27 +320,28 @@ def delete_interview(
 # --------------------------------------------------------------------------- #
 # 内部工具
 # --------------------------------------------------------------------------- #
-def _validate_repo_urls(repo_urls: list[str] | None) -> list[str]:
+def _validate_repo_urls(repo_urls: list[str] | None, *, required: bool = True) -> list[str]:
     from app.agent.tools.github import parse_repo_url
 
-    if not repo_urls:
-        raise AppError(PARAM_INVALID, "请提供 1~3 个 GitHub 公开仓库地址", status=400)
-    # 数量上限按原始提交条目判断（SRS I3：仅公开仓库 1~3 个）
-    if not (1 <= len(repo_urls) <= MAX_REPOS):
-        raise AppError(
-            PARAM_INVALID,
-            f"仓库地址数量须为 1~{MAX_REPOS} 个（收到 {len(repo_urls)} 个）",
-            status=400,
-        )
     # 去空白去重，保持顺序
     seen: dict[str, None] = {}
-    for url in repo_urls:
+    for url in repo_urls or []:
         url = (url or "").strip()
         if url:
             seen.setdefault(url, None)
     urls = list(seen)
     if not urls:
-        raise AppError(PARAM_INVALID, "仓库地址不能为空", status=400)
+        if required:
+            raise AppError(PARAM_INVALID, "请提供 1~3 个 GitHub 公开仓库地址", status=400)
+        return []
+    # 数量上限按原始条目判断（仅公开仓库 1~3 个）
+    raw_count = len(repo_urls or [])
+    if not (1 <= raw_count <= MAX_REPOS):
+        raise AppError(
+            PARAM_INVALID,
+            f"仓库地址数量须为 1~{MAX_REPOS} 个（收到 {raw_count} 个）",
+            status=400,
+        )
     for url in urls:
         parse_repo_url(url)  # 不合法 → 40000（报错信息含具体地址）
     return urls
@@ -255,7 +358,13 @@ def _summary(iv: Interview) -> InterviewSummary:
     )
 
 
-def _detail(iv: Interview) -> InterviewDetail:
+def _detail(iv: Interview, db: Session | None = None) -> InterviewDetail:
+    position = None
+    if db is not None and iv.status == "queued":
+        try:
+            position = queued_position(db, iv)
+        except Exception:  # noqa: BLE001
+            position = None
     return InterviewDetail(
         id=iv.id,
         status=iv.status,
@@ -267,6 +376,12 @@ def _detail(iv: Interview) -> InterviewDetail:
         report_status=iv.report_status,
         generating=iv.generating,
         repo_urls=iv.repo_urls,
+        repo_candidates=(
+            [RepoCandidate.model_validate(c) for c in iv.repo_candidates]
+            if iv.repo_candidates
+            else None
+        ),
+        homepage_urls=iv.homepage_urls,
         profile=ResumeProfile.model_validate(iv.profile) if iv.profile else None,
         project_reports=(
             [ProjectReport.model_validate(r) for r in iv.project_reports]
@@ -285,6 +400,7 @@ def _detail(iv: Interview) -> InterviewDetail:
             else None
         ),
         config=InterviewConfig.model_validate(iv.config) if iv.config else None,
+        queue_position=position,
         warnings=iv.warnings,
         total_score=float(iv.total_score) if iv.total_score is not None else None,
         created_at=iv.created_at,

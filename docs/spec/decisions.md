@@ -24,7 +24,7 @@
 ### DEC-004 生成物入库与校验强度（原 OPEN-008）
 
 - 生成物入库；`spec_check.py` 对生成文档、前端共享模型字段缺失/多出、`.env.example` 键、链接与测试引用严格失败。
-- 前端类型检查中必填性/枚举写法为 `warn`；当前保留 `Persona.difficulty`（后端 `Literal[1,2,3]`、前端 `number`）1 条提示，不在本次修改前端代码，接受为宽松类型提示。
+- 前端类型检查中必填性/枚举写法为 `warn`；P4 时期保留的 `Persona.difficulty`（后端 `Literal[1,2,3]`、前端 `number`）1 条提示已在 P5 同步前端类型为 `1 | 2 | 3` 后消除（见 DEC-015）。
 
 ### DEC-005 Plan.md 只留迁移表（负责人选择 9）
 
@@ -110,3 +110,54 @@
 | OPEN-008 生成物与校验 | 生成物入库、严格校验；1 条前端类型 warn 保留（DEC-004） |
 | OPEN-009 Plan 旧锚点 | 只留迁移表，不保留旧标题占位（DEC-005） |
 | OPEN-010 课程 docx | 直接修订四份课程 docx 与部署文档（DEC-006） |
+
+
+## 五、P5 里程碑决策（范围变更与工程实现）
+
+### DEC-015 P5 实施范围（变更 DEC-012 的范围裁决）
+
+- 背景：`DEC-012` 是 P4 交付时“P5 后续迭代不纳入本期验收”的历史范围决策；P5 里程碑已正式启动并将六项延期功能纳入本期实施。
+- 范围变更（DEC-012 历史正文保留不改，仅由本条说明其范围已被本期替代）：
+  1. 自定义模型配置：`PUT/DELETE /users/me/llm-config`、`/settings` 页面与首页入口，所有 LLM 调用路径继续走 `get_llm(user, purpose)`；
+  2. 每日免费面试额度 4 场（服务器本地日期，跨日重置；自定义模型有效时不计费；额度不足 `42902`）；
+  3. 全系统 10 个 running 会话上限与 queued 排队（不提前扣额度；前端轮询自动重试）；
+  4. 简历原件 30 天自动清理（lifespan 启动执行 + 周期守护线程；只清理 `uploads/` 内原件并清空 `resume_path`）；
+  5. 应用层请求限流（登录/注册/新建面试/单轮 LLM/报告重试/模型配置写入，统一 `42901`，与 `42902` 区分）；
+  6. 停止生成控制：`POST /interviews/{id}/stop`（兼容别名 `/stop-generation`、`/cancel`），`generation_id` 令牌失效 + 本地等待中止 + 写回前锁内校验 + 前端停止按钮与重试体验。
+- 数据与兼容升级：`interviews` 新增 `generation_id INT NOT NULL DEFAULT 0`；lifespan 检测缺失列时执行幂等 `ALTER TABLE ... ADD COLUMN`，不要求删库重建。部署用户需要 `ALTER` 权限或由管理员预先执行升级 SQL（见部署文档 §7）。
+- 合规收尾：新建页隐私告知明确“30 天自动清理并清空路径、保留对话/画像/报告”及“无文字层扫描件 PDF 最多前 10 页发送至 AI Studio 云端 OCR”；未勾选仍不可提交；设置页 API Key 不回显、不写 localStorage。
+
+### DEC-016 P5 闭测默认产品口径（可由负责人确认后调整）
+
+以下产品问题在现行规范中未给出明确答案，本里程碑为完成可运行闭环采用下列**可配置/可回滚默认值**，均未写成不可变领域约束；如需调整只需修改对应位置并补测试：
+
+| 议题 | 当前默认口径 | 可选方案/影响 | 实现位置 |
+| --- | --- | --- | --- |
+| 免费额度跨日时区 | 应用服务器本地日期（部署文档约定服务器东八区） | 改为 UTC 需统一 `services/quota.today()`；影响跨零点边界 | `quota.today()` |
+| 开场失败/停止是否返还额度 | 开场尚未成功落库即失败或用户停止时返还本次额度并恢复 ready | 不返还实现更简单但故障空耗额度；当前选择对用户更稳 | `interview_engine.release` / `api.stream.stop_generation` |
+| 自定义模型失效/解密失败计费 | 解密失败回落项目默认模型并按免费额度计；自定义目标真实调用失败不自动回退、不扣免费额度 | 若希望失败自动回退默认模型需在 `get_llm` 增加异常回退并重新计费 | `agent/llm.resolve_llm_target`、`quota.prepare_start_slot` |
+| 排队公平性 | 不承诺严格 FIFO，前端每 3s 重试 start，由全局锁先到先得；`queue_position` 仅按进入时间展示 | 严格 FIFO 需队列序列表与自动调度；当前规模影响小 | `quota.queued_position`、前端 interview 页 |
+| 空闲/长时间 running 会话回收 | 不自动回收（避免打断真实面试），仅依赖用户 finish/删除与服务重启僵尸任务复位 | 自动超时需要明确空闲阈值与通知策略 | 未实现（明确留待产品决定） |
+| 限流阈值（每 60s） | 登录 10/IP、注册 5/IP、新建面试 10/用户、单轮 LLM 30/用户、报告重试/结束 10/用户、模型配置 20/用户 | 阈值集中在 `config.py`，可调小/调大；过严会误伤正常闭测 | `config.py` |
+| 停止生成后回答语义 | 保留已提交候选人回答（不删消息），不保留部分面试官生成内容；可原样重试同一 `client_msg_id`（不提供编辑重发） | 需要编辑重发需前端允许修改 pending 内容并生成新幂等键；需要删除回答需新增取消提交逻辑 | `interview_engine.reserve`、前端 interview 页 |
+
+### DEC-017 P5 工程方案实验结论
+
+- 额度与排队排序采用 MySQL `GET_LOCK('ia_start_session')` 全局命名锁 + 面试行/用户行 `SELECT ... FOR UPDATE` + 单事务提交；相比无锁方案避免超卖，相比单行锁表无需新增永久表；实验数据见 [experiments/p5-experiments.md](experiments/p5-experiments.md) §1。
+- 限流采用进程内滑动窗口日志（单 worker 部署），不引入 Redis；边界突发严格不超限，重启清零与多进程不共享作为已披露限制，见实验 §3。
+- 清理采用 lifespan 启动一次 + 6 小时间隔后台线程；仅删除 `uploads/` 下过期原件并清空路径，见实验 §4。
+- 停止生成采用 `generation_id` 失效 + 模型调用守护线程 200ms 取消轮询；明确区分“取消业务写回/本地等待中止”与“真正终止上游推理/计费”（同步 SDK 无法验证后者），见实验 §2。
+- 真实 LLM 在线验证与真实 Chrome 浏览器端到端验收脚本：`backend/tests/live_p5.py`、`backend/tests/e2e_p5_browser.py`（均不进入默认 pytest 收集，使用隔离测试库/合成数据）。
+
+### DEC-018 简历仓库来源原型实验结论与待决产品项（REQ-044）
+
+- 已由实验确定并落地的工程事实（实验见 [experiments/repo-source-experiments.md](experiments/repo-source-experiments.md)）：
+  1. `extract_text` 保留 PDF 链接注解 URI 与 DOCX external hyperlink relationship 目标（合成格式样例召回旧 4/7 → 新 7/7；真实 2 份独立简历 URL 召回 2/2、0 误报；样本量限制已披露）；
+  2. 地址正则采用边界/保留路径过滤/域名校验/归一化/去重规则，13 条规则语料 13/13（旧朴素正则 4/13）；
+  3. 准备阶段先抽文本，再并行「LLM 画像解析 ∥ 正则地址抽取 + 仓库并发分析」；真实 LLM/GitHub 观测两仓库顺序分析约 20.75 s，并发分析约 9.6～16.3 s（随模型输出波动），解析 ∥ 并发分析约 9.58 s vs 先解析再并发约 12.66 s；32 并发 `add_warning` + 32 并发 `merge_token_usage` 无丢更新（32/32、320/160 精确一致）；
+  4. 无仓库/仅主页/候选 >3 个时 `analysis_status=needs_repos`；用户不填仓库也可确认画像进入面试；`PUT /interviews/{id}/repos` 支持补填/选择后重新触发分析；LLM `projects[].repo_url` 仅作补充候选合并去重；
+  5. GitHub 主页匹配使用 `list_user_repos` + 启发式项目打分，候选写入 `repo_candidates`。真实 API 观测（LiXin1229 12 repos / octocat 8 repos，4 个标注项目）无阈值 Top1 自动绑定误绑 2/4（负例 2/2 误绑），阈值 0.10 在样本内误绑 0 但加 README 文本后出现 1/3 误绑，阈值/文本来源敏感；建议必须用户确认（仅建议，非拍板）。
+- **负责人 2026-12-23 确认的产品口径（已落地）**：
+  - 主页匹配出的仓库**自动绑定**：每个项目取最高分匹配，1~3 个匹配直接写回画像 `projects[].repo_url`、绑定 `repo_urls` 并触发并发分析；若匹配数 >3 或无达到阈值的匹配，则保持 `needs_repos` 交用户处理（避免自动误绑无限扩张）。
+  - `needs_repos` 交互采用**准备页弹窗**（可关闭后稍后再说），弹窗内提供候选选择/手工补填；不填仓库仍可确认画像进入面试。
+  - 候选仓库超过 3 个且存在画像项目时，弹窗让**用户自己匹配“项目 ↔ 仓库”**：`RepoSelectionRequest.project_matches[{url, project_id}]` 经 `PUT /interviews/{id}/repos` 提交，后端写回画像项目 `repo_url` 与候选项目归属后重新分析。

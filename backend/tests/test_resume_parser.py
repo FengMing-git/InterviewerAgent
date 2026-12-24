@@ -13,7 +13,7 @@ from langchain_core.messages import AIMessage
 from app.core.errors import AppError
 from app.models.orm import Interview, User
 from app.models.schemas import ResumeProfile
-from app.services.resume_parser import extract_text, parse_resume, run_parse
+from app.services.resume_parser import extract_github_refs, extract_text, parse_resume, run_parse
 
 # --------------------------------------------------------------------------- #
 # 文本抽取（无数据库依赖）
@@ -235,3 +235,90 @@ def test_run_parse_pdf_scan_returns_40003_warning(db, monkeypatch, tmp_path: Pat
     interview = db.get(Interview, interview_id)
     assert interview.parse_status == "failed"
     assert interview.warnings[0]["code"] == 40003
+
+
+# --------------------------------------------------------------------------- #
+# 超链接目标保真（PDF 链接注解 / DOCX hyperlink）与 GitHub 地址正则抽取
+# --------------------------------------------------------------------------- #
+def test_extract_pdf_keeps_link_annotation_target(tmp_path: Path):
+    path = tmp_path / "annot.pdf"
+    with fitz.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((72, 60), "Resume with enough visible text for text layer check.")
+        page.insert_text((72, 90), "Project: GitHub link")
+        page.insert_link({
+            "kind": fitz.LINK_URI,
+            "from": fitz.Rect(70, 80, 170, 100),
+            "uri": "https://github.com/octocat/Hello-World",
+        })
+        pdf.save(path)
+    text = extract_text(path)
+    assert "https://github.com/octocat/Hello-World" in text
+    assert extract_github_refs(text)[0] == ["https://github.com/octocat/Hello-World"]
+
+
+def test_extract_docx_keeps_hyperlink_relationship_target(tmp_path: Path):
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    def add_hyperlink(paragraph, url: str, label: str):
+        rel_id = paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True)
+        link = OxmlElement("w:hyperlink")
+        link.set(qn("r:id"), rel_id)
+        run = OxmlElement("w:r")
+        text = OxmlElement("w:t")
+        text.text = label
+        run.append(text)
+        link.append(run)
+        paragraph._p.append(link)
+
+    doc = DocxDocument()
+    doc.add_paragraph("Resume with enough visible text.")
+    para = doc.add_paragraph("仓库：")
+    add_hyperlink(para, "https://github.com/octocat/Hello-World", "GitHub 链接")
+    path = tmp_path / "annot.docx"
+    doc.save(path)
+    text = extract_text(path)
+    assert "https://github.com/octocat/Hello-World" in text
+    assert extract_github_refs(text)[0] == ["https://github.com/octocat/Hello-World"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_repos", "expected_profiles"),
+    [
+        ("仓库：https://github.com/octocat/Hello-World",
+         ["https://github.com/octocat/Hello-World"], []),
+        ("Git 仓库：https://github.com/LiXin1229", [], ["https://github.com/LiXin1229"]),
+        ("clone http://github.com/user.name/repo.name.git",
+         ["https://github.com/user.name/repo.name"], []),
+        ("github.com/foo/bar/tree/main", ["https://github.com/foo/bar"], []),
+        ("链接：https://github.com/foo/bar/。", ["https://github.com/foo/bar"], []),
+        ("[项目](https://github.com/foo/bar)", ["https://github.com/foo/bar"], []),
+        ("git@github.com:foo/bar.git", ["https://github.com/foo/bar"], []),
+        ("https://www.github.com/foo/bar", ["https://github.com/foo/bar"], []),
+        ("主页 https://github.com/foo?tab=repositories", [], ["https://github.com/foo"]),
+        ("https://github.com/Foo/Bar 和 https://github.com/foo/bar",
+         ["https://github.com/Foo/Bar"], []),
+        # 保留路径 / 其他域名 / 子域名不能误报
+        ("https://github.com/features/copilot", [], []),
+        ("https://notgithub.com/foo/bar", [], []),
+        ("https://gist.github.com/foo/123", [], []),
+    ],
+)
+def test_extract_github_refs_rules(text: str, expected_repos: list[str], expected_profiles: list[str]):
+    repos, profiles = extract_github_refs(text)
+    assert [u.lower() for u in repos] == [u.lower() for u in expected_repos]
+    assert profiles == expected_profiles
+
+
+def test_extract_github_refs_real_resume_samples():
+    root = Path(__file__).resolve().parents[1] / "uploads"
+    pdf_text = extract_text(root / "361d8d1834fb4ced83cd6e73101dc34f.pdf")
+    repos, profiles = extract_github_refs(pdf_text)
+    assert repos == []
+    assert profiles == ["https://github.com/LiXin1229"]
+    txt_text = extract_text(root / "5088eff41f9740da835dd5700a67bdcb.txt")
+    repos, profiles = extract_github_refs(txt_text)
+    assert repos == ["https://github.com/octocat/Hello-World"]
+    assert profiles == []

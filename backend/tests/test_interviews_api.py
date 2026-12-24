@@ -45,8 +45,9 @@ _REPORT_JSON = """
 
 
 class StubGitHub:
-    def __init__(self, *, fail: bool = False) -> None:
+    def __init__(self, *, fail: bool = False, user_repos: list[dict[str, Any]] | None = None) -> None:
         self.fail = fail
+        self.user_repos = user_repos or []
 
     def __enter__(self):
         return self
@@ -80,6 +81,9 @@ class StubGitHub:
 
     def read_file(self, owner: str, repo: str, path: str, ref: str = "", *, max_bytes: int) -> str | None:
         return "print('hi')"
+
+    def list_user_repos(self, username: str, *, limit: int = 100) -> list[dict[str, Any]]:
+        return list(self.user_repos)
 
 
 def _stub_llm() -> GenericFakeChatModel:
@@ -140,15 +144,18 @@ def _sync(db) -> None:
     （生产环境每个请求都是新会话，无此问题）。rollback 即开新快照。
     """
     db.rollback()
+    db.expire_all()
 
 
 def _create(client, headers, *, filename="resume.txt", content="张三的简历内容" * 5,
             repos: list[str] | None = None) -> Any:
-    repos = repos if repos is not None else [REPO_URL]
+    data: dict[str, Any] = {}
+    if repos is not None:
+        data["repo_urls"] = repos
     return client.post(
         "/api/v1/interviews",
         files={"resume": (filename, content.encode("utf-8"), "application/octet-stream")},
-        data={"repo_urls": repos},
+        data=data,
         headers=headers,
     )
 
@@ -189,12 +196,11 @@ def test_create_validation_errors(client, db, patched_backend):
     response = _create(client, headers, content="")
     assert response.status_code == 400
 
-    # 仓库数量 0 → 40000
+    # 仓库地址改为简历识别：不传 repo_urls 仍可创建（202）
     response = _create(client, headers, repos=[])
-    assert response.status_code == 400
-    assert response.json()["code"] == 40000
+    assert response.status_code == 202, response.text
 
-    # 仓库地址不合法 → 40000
+    # 手工 repo_urls 若提供则仍校验：不合法 → 40000
     response = _create(client, headers, repos=["https://gitee.com/a/b"])
     assert response.status_code == 400
     assert response.json()["code"] == 40000
@@ -202,6 +208,7 @@ def test_create_validation_errors(client, db, patched_backend):
     # 仓库数量超上限 → 40000
     response = _create(client, headers, repos=[REPO_URL] * 4)
     assert response.status_code == 400
+    assert response.json()["code"] == 40000
 
 
 def test_get_detail_and_list(client, db, patched_backend):
@@ -410,3 +417,260 @@ def test_retry_research_and_init_state_rules(client, db, patched_backend, monkey
     assert calls == ["research", "init"]
     response = client.post(f"/api/v1/interviews/{interview_id}/retry/parse", headers=headers)
     assert response.status_code == 422 and response.json()["code"] == 42202
+
+
+# --------------------------------------------------------------------------- #
+# 仓库来源改为简历：正则抽取 / 并发分析 / needs_repos / 主页候选
+# --------------------------------------------------------------------------- #
+_PROFILE_NO_REPO_JSON = """
+{
+  "basic": {"name": "张三", "school": "某大学", "major": "计算机", "degree": "本科", "grad_date": "2027-06"},
+  "skills": ["Python", "Vue"],
+  "projects": [
+    {"id": "P1", "name": "Hello-World 示例系统", "role": "后端", "period": "2026",
+     "tech_stack": ["Python"], "description": "hello world 演示项目", "repo_url": null}
+  ],
+  "awards": [], "internships": []
+}
+"""
+
+
+def test_create_extracts_repo_from_resume_text(client, db, patched_backend):
+    headers = register_and_login(client, "resumerepo")
+    content = f"张三的简历\n项目：Hello-World 示例系统\n仓库地址 {REPO_URL}\n"
+    response = _create(client, headers, content=content)
+    assert response.status_code == 202, response.text
+    interview_id = response.json()["id"]
+    _sync(db)
+    interview = db.get(Interview, interview_id)
+    assert interview.status == "awaiting_confirm"
+    assert interview.parse_status == "done"
+    assert interview.analysis_status == "done"
+    assert interview.repo_urls == [REPO_URL]
+    assert interview.project_reports and interview.project_reports[0]["repo"]["url"] == REPO_URL
+    assert interview.repo_candidates
+    assert interview.repo_candidates[0]["source"] == "resume_regex"
+
+
+def test_create_too_many_repos_needs_selection_and_can_select(client, db, patched_backend):
+    headers = register_and_login(client, "manyrepos")
+    urls = [f"https://github.com/octocat/Repo{i}" for i in range(1, 5)]
+    content = "项目仓库：\n" + "\n".join(urls) + "\n"
+    interview_id = _create(client, headers, content=content).json()["id"]
+    _sync(db)
+    interview = db.get(Interview, interview_id)
+    assert interview.analysis_status == "needs_repos"
+    assert interview.status == "awaiting_confirm"
+    assert interview.repo_candidates
+    regex_candidates = [c for c in interview.repo_candidates if c["source"] == "resume_regex"]
+    assert len(regex_candidates) == 4
+    assert any(c["source"] == "llm_profile" for c in interview.repo_candidates)  # 补充候选合并
+    assert interview.project_reports is None
+
+    # 超过 3 个候选时由用户自己把仓库匹配到项目，再重新触发分析
+    response = client.put(
+        f"/api/v1/interviews/{interview_id}/repos",
+        json={
+            "repo_urls": [REPO_URL],
+            "project_matches": [{"url": REPO_URL, "project_id": "P1"}],
+        },
+        headers=headers,
+    )
+    assert response.status_code == 202, response.text
+    _sync(db)
+    interview = db.get(Interview, interview_id)
+    assert interview.repo_urls == [REPO_URL]
+    assert interview.analysis_status == "done"
+    assert interview.project_reports and len(interview.project_reports) == 1
+    assert interview.profile["projects"][0]["repo_url"] == REPO_URL
+    candidate = next(c for c in interview.repo_candidates if c["url"] == REPO_URL)
+    assert candidate["project_id"] == "P1"
+
+
+def test_create_no_repo_needs_repos_and_confirm_without_repo(
+    client, db, patched_backend, monkeypatch
+):
+    headers = register_and_login(client, "norepo")
+    monkeypatch.setattr(
+        "app.services.resume_parser.get_llm",
+        lambda *a, **k: GenericFakeChatModel(messages=iter([AIMessage(content=_PROFILE_NO_REPO_JSON)])),
+    )
+    content = "张三的简历，没有任何 GitHub 地址"
+    interview_id = _create(client, headers, content=content).json()["id"]
+    _sync(db)
+    interview = db.get(Interview, interview_id)
+    assert interview.parse_status == "done"
+    assert interview.analysis_status == "needs_repos"
+    assert interview.status == "awaiting_confirm"
+    assert not interview.project_reports
+
+    detail = client.get(f"/api/v1/interviews/{interview_id}", headers=headers).json()
+    assert detail["analysis_status"] == "needs_repos"
+    assert detail["repo_candidates"] is None
+
+    # 不填仓库也能确认画像进入面试初始化
+    body = {
+        "profile": _json_loads_profile(),
+        "config": {"style": "严谨", "difficulty": 2, "position": "后端"},
+    }
+    response = client.put(f"/api/v1/interviews/{interview_id}/profile", json=body, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "initializing"
+
+
+def test_create_homepage_only_auto_binds_matched_repo(
+    client, db, patched_backend, monkeypatch
+):
+    headers = register_and_login(client, "homepage")
+    monkeypatch.setattr(
+        "app.services.resume_parser.get_llm",
+        lambda *a, **k: GenericFakeChatModel(messages=iter([AIMessage(content=_PROFILE_NO_REPO_JSON)])),
+    )
+    user_repos = [
+        {
+            "name": "Hello-World", "full_name": "octocat/Hello-World",
+            "description": "My first repository on GitHub!",
+            "html_url": REPO_URL, "topics": [], "language": "Python",
+            "stars": 42, "forks": 1, "fork": False,
+            "pushed_at": "2026-03-01T00:00:00Z", "default_branch": "main",
+        },
+        {
+            "name": "Unrelated-Repo", "full_name": "octocat/Unrelated-Repo",
+            "description": "something else", "html_url": "https://github.com/octocat/Unrelated-Repo",
+            "topics": [], "language": "Go", "stars": 1, "forks": 0, "fork": False,
+            "pushed_at": "2026-01-01T00:00:00Z", "default_branch": "main",
+        },
+    ]
+    monkeypatch.setattr(
+        "app.services.project_analysis.default_client",
+        lambda: StubGitHub(user_repos=user_repos),
+    )
+    content = "主页 https://github.com/octocat"
+    interview_id = _create(client, headers, content=content).json()["id"]
+    _sync(db)
+    interview = db.get(Interview, interview_id)
+    assert interview.status == "awaiting_confirm"
+    assert interview.homepage_urls == ["https://github.com/octocat"]
+    assert interview.repo_candidates and len(interview.repo_candidates) == 2
+    assert all(c["source"] == "homepage_match" for c in interview.repo_candidates)
+    assert interview.repo_candidates[0]["url"] == REPO_URL
+    assert interview.repo_candidates[0]["project_id"] == "P1"
+    # 负责人确认：主页匹配出的仓库自动绑定并分析，无需二次确认
+    assert interview.repo_urls == [REPO_URL]
+    assert interview.analysis_status == "done"
+    assert interview.project_reports and interview.project_reports[0]["repo"]["url"] == REPO_URL
+    assert interview.profile["projects"][0]["repo_url"] == REPO_URL
+
+
+def test_create_homepage_only_unmatched_stays_needs_repos(
+    client, db, patched_backend, monkeypatch
+):
+    headers = register_and_login(client, "homepagenomatch")
+    monkeypatch.setattr(
+        "app.services.resume_parser.get_llm",
+        lambda *a, **k: GenericFakeChatModel(messages=iter([AIMessage(content=_PROFILE_NO_REPO_JSON)])),
+    )
+    user_repos = [{
+        "name": "Unrelated-Repo", "full_name": "octocat/Unrelated-Repo",
+        "description": "something else", "html_url": "https://github.com/octocat/Unrelated-Repo",
+        "topics": [], "language": "Go", "stars": 1, "forks": 0, "fork": False,
+        "pushed_at": "2026-01-01T00:00:00Z", "default_branch": "main",
+    }]
+    monkeypatch.setattr(
+        "app.services.project_analysis.default_client",
+        lambda: StubGitHub(user_repos=user_repos),
+    )
+    interview_id = _create(client, headers, content="主页 https://github.com/octocat").json()["id"]
+    _sync(db)
+    interview = db.get(Interview, interview_id)
+    assert interview.status == "awaiting_confirm"
+    assert interview.analysis_status == "needs_repos"
+    assert not interview.repo_urls
+    assert not interview.project_reports
+    assert interview.repo_candidates and interview.repo_candidates[0]["project_id"] is None
+
+
+def test_create_homepage_more_than_three_matched_requires_user_matching(
+    client, db, patched_backend, monkeypatch
+):
+    headers = register_and_login(client, "homepagemany")
+    profile = {
+        "basic": {"name": "张三"}, "skills": ["Python"],
+        "projects": [
+            {"id": f"P{i}", "name": f"alpha{i} 项目" if i == 1 else f"{name} 项目",
+             "tech_stack": [], "description": None, "repo_url": None}
+            for i, name in enumerate(["alpha1", "beta2", "gamma3", "delta4"], start=1)
+        ],
+        "awards": [], "internships": [],
+    }
+    import json as _json
+    monkeypatch.setattr(
+        "app.services.resume_parser.get_llm",
+        lambda *a, **k: GenericFakeChatModel(
+            messages=iter([AIMessage(content=_json.dumps(profile, ensure_ascii=False))])
+        ),
+    )
+    names = ["alpha1", "beta2", "gamma3", "delta4"]
+    user_repos = [{
+        "name": name, "full_name": f"octocat/{name}",
+        "description": f"{name} description", "html_url": f"https://github.com/octocat/{name}",
+        "topics": [], "language": "Python", "stars": 1, "forks": 0, "fork": False,
+        "pushed_at": "2026-01-01T00:00:00Z", "default_branch": "main",
+    } for name in names]
+    monkeypatch.setattr(
+        "app.services.project_analysis.default_client",
+        lambda: StubGitHub(user_repos=user_repos),
+    )
+    interview_id = _create(client, headers, content="主页 https://github.com/octocat").json()["id"]
+    _sync(db)
+    interview = db.get(Interview, interview_id)
+    assert interview.status == "awaiting_confirm"
+    assert interview.analysis_status == "needs_repos"
+    assert not interview.repo_urls
+    assert not interview.project_reports
+    # 4 个匹配候选超过上限，交用户自己匹配项目
+    assert sum(1 for c in interview.repo_candidates if c.get("project_id")) == 4
+
+
+def test_update_repos_validation_and_state_rules(client, db, patched_backend):
+    headers = register_and_login(client, "reposupdate")
+    interview_id = _create(client, headers).json()["id"]
+    _sync(db)
+    # 当前已是 awaiting_confirm；空/非法/超量均拒绝
+    for payload in ({"repo_urls": []}, {"repo_urls": ["https://gitee.com/a/b"]},
+                    {"repo_urls": [REPO_URL] * 4}):
+        response = client.put(
+            f"/api/v1/interviews/{interview_id}/repos", json=payload, headers=headers
+        )
+        assert response.status_code == 400
+        assert response.json()["code"] == 40000
+
+    response = client.put(
+        f"/api/v1/interviews/{interview_id}/repos",
+        json={"repo_urls": [REPO_URL]},
+        headers=headers,
+    )
+    assert response.status_code == 202, response.text
+    _sync(db)
+    interview = db.get(Interview, interview_id)
+    assert interview.analysis_status == "done"
+
+    # 确认进入 initializing 后不允许再改仓库
+    body = {
+        "profile": _json_loads_profile(),
+        "config": {"style": "严谨", "difficulty": 2, "position": "后端"},
+    }
+    assert client.put(f"/api/v1/interviews/{interview_id}/profile", json=body, headers=headers).status_code == 200
+    response = client.put(
+        f"/api/v1/interviews/{interview_id}/repos",
+        json={"repo_urls": [REPO_URL]},
+        headers=headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == 42202
+
+
+def _json_loads_profile() -> dict[str, Any]:
+    import json as _json
+
+    return _json.loads(_PROFILE_NO_REPO_JSON)

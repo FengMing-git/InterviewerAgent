@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { InterviewStatusBadge } from "@/components/status-badge";
 import { api, getToken, setToken } from "@/lib/api";
-import type { InterviewSummary } from "@/types/api";
+import type { InterviewSummary, UserOut } from "@/types/api";
 
 /**
  * 首页：历史面试列表（状态 / 得分 / 时间）+ 新建入口。
@@ -15,11 +15,17 @@ import type { InterviewSummary } from "@/types/api";
 export default function HomePage() {
   const router = useRouter();
   const [interviews, setInterviews] = useState<InterviewSummary[] | null>(null);
+  const [me, setMe] = useState<UserOut | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setInterviews(await api<InterviewSummary[]>("/interviews"));
+      const [list, user] = await Promise.all([
+        api<InterviewSummary[]>("/interviews"),
+        api<UserOut>("/users/me"),
+      ]);
+      setInterviews(list);
+      setMe(user);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "加载失败");
@@ -68,15 +74,28 @@ export default function HomePage() {
             简历解析 → 联网核实 → 模拟面试 → 评估报告
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button asChild>
             <Link href="/new">新建面试</Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/settings">设置</Link>
           </Button>
           <Button variant="outline" size="sm" onClick={handleLogout}>
             退出登录
           </Button>
         </div>
       </header>
+
+      {me && (
+        <div className="mt-4 rounded-lg border bg-muted/30 px-4 py-2 text-sm text-muted-foreground">
+          {me.has_custom_llm
+            ? `当前使用自定义模型 ${me.llm_model ?? ""}（不占用免费面试额度）`
+            : `今日免费面试额度剩余 ${me.quota_remaining} / 4 场`}
+          {" · "}
+          <Link href="/settings" className="text-primary underline-offset-4 hover:underline">模型设置</Link>
+        </div>
+      )}
 
       <section className="mt-10 space-y-4">
         <h2 className="font-medium">历史面试</h2>

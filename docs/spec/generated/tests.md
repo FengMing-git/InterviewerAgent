@@ -3,7 +3,7 @@
 > 本文件由 `backend/scripts/spec_gen.py` 从代码事实自动生成，请勿手工修改；修改事实源后运行 `uv run python backend/scripts/spec_gen.py` 重新生成。
 
 - 生成来源：`uv run pytest --collect-only -q`（当前自动收集范围，`pyproject.toml` 的 `testpaths = ["backend/tests"]`）
-- 自动收集用例总数：191
+- 自动收集用例总数：245
 
 ## 按文件统计
 
@@ -15,17 +15,22 @@
 | `backend/tests/test_health.py` | 2 |
 | `backend/tests/test_idempotency.py` | 3 |
 | `backend/tests/test_interviewer_init.py` | 9 |
-| `backend/tests/test_interviews_api.py` | 10 |
+| `backend/tests/test_interviews_api.py` | 17 |
 | `backend/tests/test_llm_connectivity.py` | 2 |
 | `backend/tests/test_llm_structured.py` | 5 |
+| `backend/tests/test_p5_cleanup.py` | 7 |
+| `backend/tests/test_p5_llm_config.py` | 4 |
+| `backend/tests/test_p5_quota_queue.py` | 8 |
+| `backend/tests/test_p5_rate_limit.py` | 4 |
+| `backend/tests/test_p5_stop.py` | 3 |
 | `backend/tests/test_paddleocr.py` | 17 |
-| `backend/tests/test_project_analysis.py` | 7 |
+| `backend/tests/test_project_analysis.py` | 10 |
 | `backend/tests/test_report.py` | 15 |
 | `backend/tests/test_research_whitelist.py` | 18 |
-| `backend/tests/test_resume_parser.py` | 16 |
+| `backend/tests/test_resume_parser.py` | 32 |
 | `backend/tests/test_security.py` | 7 |
 | `backend/tests/test_state_machine.py` | 7 |
-| `backend/tests/test_tools.py` | 43 |
+| `backend/tests/test_tools.py` | 45 |
 
 ## 用例节点清单
 
@@ -96,13 +101,20 @@
 - `test_access_other_users_interview_forbidden`
 - `test_confirm_before_ready_rejected`
 - `test_confirm_profile_saves_and_moves_to_initializing`
+- `test_create_extracts_repo_from_resume_text`
 - `test_create_full_pipeline_to_awaiting_confirm`
+- `test_create_homepage_more_than_three_matched_requires_user_matching`
+- `test_create_homepage_only_auto_binds_matched_repo`
+- `test_create_homepage_only_unmatched_stays_needs_repos`
+- `test_create_no_repo_needs_repos_and_confirm_without_repo`
+- `test_create_too_many_repos_needs_selection_and_can_select`
 - `test_create_validation_errors`
 - `test_delete_cascades_and_removes_file`
 - `test_end_to_end_flow_pages_data`
 - `test_get_detail_and_list`
 - `test_retry_parse_recovers_from_failure`
 - `test_retry_research_and_init_state_rules`
+- `test_update_repos_validation_and_state_rules`
 
 ### `backend/tests/test_llm_connectivity.py`
 
@@ -116,6 +128,47 @@
 - `test_plain_json`
 - `test_retry_with_validation_error_then_success`
 - `test_usage_accumulates_across_retry`
+
+### `backend/tests/test_p5_cleanup.py`
+
+- `test_cleanup_and_user_delete_serialize`
+- `test_cleanup_boundary_retains_recent_and_preserves_records`
+- `test_cleanup_db_failure_recovers_next_run`
+- `test_cleanup_delete_failure_keeps_path_for_retry`
+- `test_cleanup_missing_file_clears_path`
+- `test_cleanup_never_deletes_outside_upload_dir`
+- `test_run_cleanup_once_never_raises`
+
+### `backend/tests/test_p5_llm_config.py`
+
+- `test_get_llm_uses_custom_and_falls_back_on_decrypt_failure`
+- `test_llm_config_delete_and_isolation`
+- `test_llm_config_put_encrypts_and_never_returns_key`
+- `test_llm_config_validation_and_auth`
+
+### `backend/tests/test_p5_quota_queue.py`
+
+- `test_concurrent_starts_only_one_uses_last_quota`
+- `test_concurrent_starts_respect_active_limit`
+- `test_failed_opening_refunds_quota_and_restores_ready`
+- `test_free_quota_limit_idempotent_and_not_running`
+- `test_queue_when_ten_running_and_resume_after_finish`
+- `test_queued_retry_race_for_one_released_slot`
+- `test_quota_resets_across_day_and_custom_skips_quota`
+- `test_restart_preserves_states_and_clears_generating`
+
+### `backend/tests/test_p5_rate_limit.py`
+
+- `test_high_cost_create_interview_rate_limit`
+- `test_login_rate_limit_and_42901_format`
+- `test_queue_polling_not_rate_limited`
+- `test_register_rate_limit`
+
+### `backend/tests/test_p5_stop.py`
+
+- `test_stop_auth_ownership_and_stale_release`
+- `test_stop_during_generation_discards_old_and_allows_immediate_retry`
+- `test_stop_failed_free_start_refunds_and_restores_ready`
 
 ### `backend/tests/test_paddleocr.py`
 
@@ -143,8 +196,11 @@
 - `test_analyze_repo_key_file_fallback_heuristic`
 - `test_analyze_repo_related_project_id_validated`
 - `test_analyze_repo_repo_not_found_42201`
+- `test_concurrent_warnings_and_token_usage_no_loss`
+- `test_match_profile_to_repos_ranks_and_thresholds`
 - `test_run_analysis_all_fail`
 - `test_run_analysis_all_ok`
+- `test_run_analysis_analyzes_repos_concurrently`
 - `test_run_analysis_one_repo_404_marks_partial`
 
 ### `backend/tests/test_report.py`
@@ -189,8 +245,24 @@
 ### `backend/tests/test_resume_parser.py`
 
 - `test_extract_docx_including_tables`
+- `test_extract_docx_keeps_hyperlink_relationship_target`
 - `test_extract_empty_plain_file`
+- `test_extract_github_refs_real_resume_samples`
+- `test_extract_github_refs_rules[Git \u4ed3\u5e93\uff1ahttps://github.com/LiXin1229-expected_repos1-expected_profiles1]`
+- `test_extract_github_refs_rules[[\u9879\u76ee](https://github.com/foo/bar)-expected_repos5-expected_profiles5]`
+- `test_extract_github_refs_rules[\u4e3b\u9875 https://github.com/foo?tab=repositories-expected_repos8-expected_profiles8]`
+- `test_extract_github_refs_rules[\u4ed3\u5e93\uff1ahttps://github.com/octocat/Hello-World-expected_repos0-expected_profiles0]`
+- `test_extract_github_refs_rules[\u94fe\u63a5\uff1ahttps://github.com/foo/bar/\u3002-expected_repos4-expected_profiles4]`
+- `test_extract_github_refs_rules[clone http://github.com/user.name/repo.name.git-expected_repos2-expected_profiles2]`
+- `test_extract_github_refs_rules[git@github.com:foo/bar.git-expected_repos6-expected_profiles6]`
+- `test_extract_github_refs_rules[github.com/foo/bar/tree/main-expected_repos3-expected_profiles3]`
+- `test_extract_github_refs_rules[https://gist.github.com/foo/123-expected_repos12-expected_profiles12]`
+- `test_extract_github_refs_rules[https://github.com/Foo/Bar \u548c https://github.com/foo/bar-expected_repos9-expected_profiles9]`
+- `test_extract_github_refs_rules[https://github.com/features/copilot-expected_repos10-expected_profiles10]`
+- `test_extract_github_refs_rules[https://notgithub.com/foo/bar-expected_repos11-expected_profiles11]`
+- `test_extract_github_refs_rules[https://www.github.com/foo/bar-expected_repos7-expected_profiles7]`
 - `test_extract_md`
+- `test_extract_pdf_keeps_link_annotation_target`
 - `test_extract_pdf_with_text`
 - `test_extract_pdf_without_text_layer`
 - `test_extract_txt_gbk_fallback`
@@ -236,6 +308,8 @@
 - `test_get_user`
 - `test_json_body_sent_with_headers`
 - `test_list_tree_truncates`
+- `test_list_user_repos_404_maps_error`
+- `test_list_user_repos_normalizes_public_list`
 - `test_parse_repo_url_ok[https://github.com/octocat/Hello-World-octocat-Hello-World]`
 - `test_parse_repo_url_ok[https://github.com/octocat/Hello-World.git-octocat-Hello-World]`
 - `test_parse_repo_url_ok[https://github.com/octocat/Hello-World/-octocat-Hello-World]`
@@ -275,4 +349,5 @@
 
 这些文件不以 `test_` 命名，不会被 `pytest` 默认收集，需显式指定路径运行：
 
+- `backend/tests/live_p5.py`：`test_live_custom_llm_config_applies_and_delete_restores`, `test_live_default_interview_stop_continue_and_report`
 - `backend/tests/live_report.py`：`test_live_report`

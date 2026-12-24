@@ -61,6 +61,38 @@ def _client(handler) -> GitHubClient:
     return GitHubClient(transport=httpx.MockTransport(handler))
 
 
+def test_list_user_repos_normalizes_public_list():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/users/octocat/repos"
+        assert request.url.params["sort"] == "updated"
+        return httpx.Response(200, json=[{
+            "name": "Hello-World", "full_name": "octocat/Hello-World",
+            "description": "demo", "html_url": "https://github.com/octocat/Hello-World",
+            "topics": ["demo"], "language": "Python", "stargazers_count": 42,
+            "forks_count": 7, "fork": False,
+            "pushed_at": "2026-01-02T03:04:05Z", "default_branch": "main",
+        }])
+
+    with _client(handler) as gh:
+        repos = gh.list_user_repos("octocat", limit=20)
+    assert repos == [{
+        "name": "Hello-World", "full_name": "octocat/Hello-World",
+        "description": "demo", "html_url": "https://github.com/octocat/Hello-World",
+        "topics": ["demo"], "language": "Python", "stars": 42, "forks": 7,
+        "fork": False, "pushed_at": "2026-01-02T03:04:05Z", "default_branch": "main",
+    }]
+
+
+def test_list_user_repos_404_maps_error():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    with _client(handler) as gh:
+        with pytest.raises(AppError) as exc_info:
+            gh.list_user_repos("no-such-user")
+    assert exc_info.value.code == 40401
+
+
 def test_get_repo_ok():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/repos/octocat/Hello-World"

@@ -2,8 +2,8 @@
 
 > 本文件由 `backend/scripts/spec_gen.py` 从手写源 `docs/spec/requirements.yaml` 渲染；请修改 YAML 后重新运行生成。
 
-- 版本：1.0（更新 2026-12-16）
-- 基线：P4 实现范围与 DEC-011~014 裁决后；当前工作区代码与 backend/tests（pytest 默认收集 17 个文件 191 项；-k 'not ping' 190 passed, 1 deselected）
+- 版本：1.0（更新 2026-12-23）
+- 基线：P5 六项功能 + 简历仓库来源（REQ-044）实现与离线回归完成；pytest 默认收集 245 项（-k 'not ping' 244 passed, 1 deselected），另有 live_p5.py 真实 LLM、e2e_p5_browser.py 与 repo_source_experiments.py 实验脚本
 - 来源归属：SRS 原文 `docs/需求规格说明书.docx`；需求探索 `docs/需求分析.md`；模块编号 `docs/模块划分报告.md`；架构/算法/测试/部署分别见 `docs/概要设计说明书.docx`、`docs/详细设计说明书.docx`、`docs/测试计划.docx`、`docs/部署文档.md`。
 - 状态图例：`已实现` / `部分实现/未验证` / `未实现` / `暂不实现` / `人工/部署验证`。
 - 需求—测试—缺口对照：[traceability.md](traceability.md)；决策与豁免：[decisions.md](decisions.md)。
@@ -14,8 +14,8 @@
 | --- | --- | --- | :-: | --- |
 | [REQ-001](#req-001-用户注册登录与个人资料) | 用户注册、登录与个人资料 | SRS 3.1 表3-1-1；3.3 I1；3.6.1 | 必须 | 已实现 |
 | [REQ-002](#req-002-公开注册开关与注册状态查询) | 公开注册开关与注册状态查询 | 部署文档 §5～§6；实现补充 | 必须 | 已实现 |
-| [REQ-003](#req-003-自定义模型配置与密钥加密存储) | 自定义模型配置与密钥加密存储 | SRS 3.1 表3-1-1；3.2.3；3.3 I7；3.6.1 | 必须 | 部分实现/未验证 |
-| [REQ-004](#req-004-每日免费面试额度4-场日) | 每日免费面试额度（4 场/日） | SRS 2.3；3.1 表3-1-1；3.2.3 | 必须 | 暂不实现 |
+| [REQ-003](#req-003-自定义模型配置与密钥加密存储) | 自定义模型配置与密钥加密存储 | SRS 3.1 表3-1-1；3.2.3；3.3 I7；3.6.1 | 必须 | 已实现 |
+| [REQ-004](#req-004-每日免费面试额度4-场日) | 每日免费面试额度（4 场/日） | SRS 2.3；3.1 表3-1-1；3.2.3 | 必须 | 已实现 |
 | [REQ-005](#req-005-简历上传校验与仓库地址约束) | 简历上传校验与仓库地址约束 | SRS 3.1 表3-1-2、表3-1-3；3.3 I2/I3；O4 | 必须 | 已实现 |
 | [REQ-006](#req-006-简历文本抽取pdfdocxtxtmd) | 简历文本抽取（PDF/DOCX/TXT/MD） | SRS 3.1 表3-1-2；3.3 I2；3.5 | 必须 | 已实现 |
 | [REQ-007](#req-007-简历结构化画像-d1) | 简历结构化画像 D1 | SRS 3.1 表3-1-2；3.3 D1；3.2.1 | 必须 | 已实现 |
@@ -40,20 +40,22 @@
 | [REQ-026](#req-026-报告自动触发恰好一次与重试状态转换) | 报告自动触发、恰好一次与重试状态转换 | SRS 3.1 表3-1-8（结束触发）；设计派生（详细设计 §10、§11） | 必须 | 已实现 |
 | [REQ-027](#req-027-报告查看导出ai-标识与回放页面) | 报告查看、导出、AI 标识与回放页面 | SRS 3.3 O3；3.6.2；4.4 | 必须 | 已实现 |
 | [REQ-028](#req-028-数据持久化归属校验与级联删除) | 数据持久化、归属校验与级联删除 | SRS 3.4；3.6.1；3.3 D1～D5；O3 | 必须 | 已实现 |
-| [REQ-029](#req-029-简历原件保留-30-天后自动清理) | 简历原件保留 30 天后自动清理 | SRS 3.4；3.6.2；详细设计 §14.7 | 必须 | 暂不实现 |
-| [REQ-030](#req-030-活动会话上限-10-与排队) | 活动会话上限 10 与排队 | SRS 2.3；3.1；3.5；4.4 | 必须 | 暂不实现 |
-| [REQ-031](#req-031-请求限流与-42901-语义) | 请求限流与 42901 语义 | 概要设计 4.2.4（4）；SRS 3.3 O4（42901 检索额度用完） | 补充 | 部分实现/未验证 |
+| [REQ-029](#req-029-简历原件保留-30-天后自动清理) | 简历原件保留 30 天后自动清理 | SRS 3.4；3.6.2；详细设计 §14.7 | 必须 | 已实现 |
+| [REQ-030](#req-030-活动会话上限-10-与排队) | 活动会话上限 10 与排队 | SRS 2.3；3.1；3.5；4.4 | 必须 | 已实现 |
+| [REQ-031](#req-031-请求限流与-42901-语义) | 请求限流与 42901 语义 | 概要设计 4.2.4（4）；SRS 3.3 O4（42901 检索额度用完） | 补充 | 已实现 |
 | [REQ-032](#req-032-结构化输出校验重试与-llm-适配) | 结构化输出校验、重试与 LLM 适配 | SRS 3.3 中间数据校验；3.2.3；详细设计 §12 | 必须 | 已实现 |
-| [REQ-033](#req-033-统一错误格式与错误码) | 统一错误格式与错误码 | SRS 3.3 O4；3.5；详细设计 §6/§14 | 必须 | 部分实现/未验证 |
-| [REQ-034](#req-034-安全保密与访问控制) | 安全保密与访问控制 | SRS 3.6.1；3.2.3 | 必须 | 部分实现/未验证 |
-| [REQ-035](#req-035-合规隐私告知ai-标识与公开数据) | 合规：隐私告知、AI 标识与公开数据 | SRS 3.6.2；3.6.3 | 必须 | 部分实现/未验证 |
+| [REQ-033](#req-033-统一错误格式与错误码) | 统一错误格式与错误码 | SRS 3.3 O4；3.5；详细设计 §6/§14 | 必须 | 已实现 |
+| [REQ-034](#req-034-安全保密与访问控制) | 安全保密与访问控制 | SRS 3.6.1；3.2.3 | 必须 | 已实现 |
+| [REQ-035](#req-035-合规隐私告知ai-标识与公开数据) | 合规：隐私告知、AI 标识与公开数据 | SRS 3.6.2；3.6.3 | 必须 | 已实现 |
 | [REQ-036](#req-036-三步准备流程与页面状态反馈) | 三步准备流程与页面状态反馈 | SRS 3.6.3；4.4；详细设计 §3 | 必须 | 已实现 |
 | [REQ-037](#req-037-可维护性与可测试性) | 可维护性与可测试性 | SRS 3.6.4；测试计划 T1～T5 | 必须 | 已实现 |
 | [REQ-038](#req-038-精度与结果质量指标) | 精度与结果质量指标 | SRS 3.2.1 | 必须 | 已实现（指标正式豁免） |
 | [REQ-039](#req-039-时间特性与超时重试降级) | 时间特性与超时/重试降级 | SRS 3.2.2；3.5；详细设计 §4.3 | 必须 | 已实现（指标正式豁免） |
 | [REQ-040](#req-040-运行环境与闭测部署) | 运行环境与闭测部署 | SRS 4；部署文档 | 必须 | 人工/部署验证 |
-| [REQ-041](#req-041-暂不实现与-p5-后续迭代项) | 暂不实现与 P5 后续迭代项 | SRS 2.2/2.3/4.4 可选；详细设计表2-16；Plan §12 | 可选 | 暂不实现 |
+| [REQ-041](#req-041-暂不实现与后续迭代项) | 暂不实现与后续迭代项 | SRS 2.2/2.3/4.4 可选；详细设计表2-16；Plan §12 | 可选 | 暂不实现 |
 | [REQ-042](#req-042-健康检查与配置外置) | 健康检查与配置外置 | 部署文档 §4/§6；概要设计 §3.2.6；Plan §7 | 必须 | 已实现 |
+| [REQ-043](#req-043-停止生成控制) | 停止生成控制 | DEC-012（P5 范围）；DEC-015；REQ-023/REQ-020/REQ-021 | 必须 | 已实现 |
+| [REQ-044](#req-044-简历仓库来源与准备阶段并发地址抽取并发分析needs_repos主页候选) | 简历仓库来源与准备阶段并发（地址抽取/并发分析/needs_repos/主页候选） | 负责人需求变更（仓库来源改为简历）；DEC-018 | 必须 | 已实现 |
 
 ## REQ-001 用户注册、登录与个人资料
 
@@ -97,46 +99,41 @@
 
 - **来源**：SRS 3.1 表3-1-1；3.2.3；3.3 I7；3.6.1
 - **优先级**：必须
-- **状态**：`partial`（部分实现/未验证）
-- **实现位置**：models/orm.py 用户列；core/security.py AES-GCM；agent/llm.py get_llm 读取；api/users.py 仅返回 has_custom_llm
+- **状态**：`implemented`（已实现）
+- **实现位置**：api/users.py PUT/DELETE /users/me/llm-config；models/orm.py 用户列；core/security.py AES-GCM；agent/llm.py resolve_llm_target/get_llm；frontend/src/app/settings/page.tsx 与首页入口
 
 **验收条件（可测试）**
 
-- [ ] 自定义模型配置包含 base_url/model/api_key；key 用 AES-256-GCM 加密后入库，接口不回传明文。
-- [ ] 配置完整时 get_llm 优先使用用户配置；解密失败记录警告并回退项目密钥，不抛 50000。
-- [ ] 提供 PUT/DELETE /users/me/llm-config 与设置页入口（延期 P5，当前未实现）。
+- [ ] 自定义模型配置包含 base_url/model/api_key；base_url 仅允许 https（拒绝凭据、查询串、localhost/回环/内网地址），model/api_key 非空；key 用 AES-256-GCM 加密后入库，响应/日志/异常不回传明文或密文。
+- [ ] 提供 PUT/DELETE /users/me/llm-config（204 幂等删除）与 /settings 页面；GET /users/me 返回 has_custom_llm、llm_base_url、llm_model 与额度状态；不同用户配置隔离。
+- [ ] 有效自定义配置完整时 get_llm 优先使用用户配置，全部业务 LLM 调用路径传入所属 user；解密失败记录警告并回退项目密钥，不抛 50000；删除后恢复默认模型；自定义目标真实调用失败不自动回退。
 
 **验证入口**
 
-- 自动化测试：`backend/tests/test_security.py::test_aes_gcm_roundtrip`, `backend/tests/test_security.py::test_aes_gcm_tamper_detected`, `backend/tests/test_llm_connectivity.py::test_settings_ready`
-- 人工/部署验证：无
-- 已知缺口：
-  - PUT/DELETE /users/me/llm-config 未实现，前端无 /settings 页面，用户无法写入自定义配置。
-  - SRS I7 要求 base_url 以 https 开头、model 非空，尚无接口级校验测试。
+- 自动化测试：`backend/tests/test_p5_llm_config.py::test_llm_config_put_encrypts_and_never_returns_key`, `backend/tests/test_p5_llm_config.py::test_llm_config_validation_and_auth`, `backend/tests/test_p5_llm_config.py::test_llm_config_delete_and_isolation`, `backend/tests/test_p5_llm_config.py::test_get_llm_uses_custom_and_falls_back_on_decrypt_failure`, `backend/tests/test_security.py::test_aes_gcm_roundtrip`, `backend/tests/test_security.py::test_aes_gcm_tamper_detected`, `backend/tests/test_llm_connectivity.py::test_settings_ready`
+- 人工/部署验证：backend/tests/live_p5.py::test_live_custom_llm_config_applies_and_delete_restores（真实模型验证配置生效与删除恢复）；backend/tests/e2e_p5_browser.py（Chrome 设置页保存/删除配置）
 
-**备注**：详细设计 §4.2 与表4-2 已把 A4 标为 P5 计划；当前只有读取与加密原语，写入接口延期 P5（DEC-012）。
+**备注**：P5 实现；配置变更/解密失败/调用失败口径见 DEC-016。
 
 ## REQ-004 每日免费面试额度（4 场/日）
 
 - **来源**：SRS 2.3；3.1 表3-1-1；3.2.3
 - **优先级**：必须
-- **状态**：`deferred`（暂不实现）
-- **实现位置**：config.py FREE_INTERVIEWS_PER_DAY；models/orm.py quota_date/quota_used/uses_free_quota 字段；无 quota 服务与调用点
+- **状态**：`implemented`（已实现）
+- **实现位置**：services/quota.py；services/interview_engine.py reserve/release；api/users.py quota 字段；frontend 首页/设置/面试页额度反馈
 
 **验收条件（可测试）**
 
-- [ ] 未配置自定义模型的用户每天最多开始 4 场免费面试；跨日重置。
-- [ ] 超过额度时 start 返回 42902，且不写入开始状态。
-- [ ] 使用自定义模型的用户不占用免费额度。
+- [ ] 未有效配置自定义模型的用户按服务器本地日期每天最多开始 4 场免费面试；跨日自动重置；使用有效自定义模型的用户不占用免费额度。
+- [ ] 额度不足 start 返回 HTTP 429 + 42902，不写入 running、不写开场消息；排队不提前消耗额度；重复 start 回放开场不重复扣费。
+- [ ] 同一全局锁+行锁事务完成额度查询/扣减/状态更新，并发请求不超过每日上限与活动会话上限；开场失败或开场未落库停止时恢复 ready 并返还额度；解密失败回落默认模型时按免费额度计。
 
 **验证入口**
 
-- 自动化测试：无
-- 人工/部署验证：无
-- 已知缺口：
-  - 延期 P5（DEC-012），本期不纳入验收；仅保留字段与常量，无 quota 服务与调用点。
+- 自动化测试：`backend/tests/test_p5_quota_queue.py::test_free_quota_limit_idempotent_and_not_running`, `backend/tests/test_p5_quota_queue.py::test_quota_resets_across_day_and_custom_skips_quota`, `backend/tests/test_p5_quota_queue.py::test_failed_opening_refunds_quota_and_restores_ready`, `backend/tests/test_p5_quota_queue.py::test_concurrent_starts_only_one_uses_last_quota`, `backend/tests/test_p5_stop.py::test_stop_failed_free_start_refunds_and_restores_ready`
+- 人工/部署验证：backend/tests/e2e_p5_browser.py（开始面试后首页展示剩余 3/4 场）
 
-**备注**：P5 后续迭代项；Plan/设计中的 P5 完成口吻已修订，见 DEC-012。
+**备注**：P5 实现；跨日时区与开场失败返还口径按 DEC-016 默认值，可配置确认后调整。
 
 ## REQ-005 简历上传校验与仓库地址约束
 
@@ -163,12 +160,12 @@
 - **来源**：SRS 3.1 表3-1-2；3.3 I2；3.5
 - **优先级**：必须
 - **状态**：`implemented`（已实现）
-- **实现位置**：services/resume_parser.py extract_text/_extract_*
+- **实现位置**：services/resume_parser.py extract_text/_extract_*（含 PDF 链接注解与 DOCX hyperlink 关系目标）；extract_github_refs 正则抽取仓库/主页
 
 **验收条件（可测试）**
 
 - [ ] TXT 支持 UTF-8 与 GBK 回退；DOCX 同时抽取段落与表格；MD 按纯文本读取。
-- [ ] 文字版 PDF 用 PyMuPDF 抽取，文字层去空白后 <20 字符判为扫描件。
+- [ ] 文字版 PDF 用 PyMuPDF 抽取，文字层去空白后 <20 字符判为扫描件；PDF 链接注解 URI 与 DOCX external hyperlink 目标补回纯文本。
 - [ ] 不支持格式返回 40001；空/损坏或无法抽取文本返回 40003。
 
 **验证入口**
@@ -201,22 +198,20 @@
 - **来源**：详细设计 §5/§13.2；SRS 3.3 I2 已按详细设计修订
 - **优先级**：补充
 - **状态**：`implemented`（已实现）
-- **实现位置**：services/paddleocr.py ocr_pdf；config.py OCR_*；.env.example PADDLEOCR_MCP_AISTUDIO_ACCESS_TOKEN
+- **实现位置**：services/paddleocr.py ocr_pdf；config.py OCR_*；.env.example PADDLEOCR_MCP_AISTUDIO_ACCESS_TOKEN；新建页隐私告知
 
 **验收条件（可测试）**
 
 - [ ] PDF 文字层不足 20 字符时调用 PaddleOCR-VL-1.6；只上传前 10 页，临时副本用后清理。
 - [ ] 缺 token 或 uvx 返回 HTTP 503 + 50000；超时返回 50401；OCR 后仍为空返回 40003；不泄露正文/凭证。
-- [ ] 加密、损坏或空 PDF 不触发云端调用。
+- [ ] 加密、损坏或空 PDF 不触发云端调用；新建面试页明确告知无有效文字层扫描件 PDF 最多前 10 页将发送至 AI Studio。
 
 **验证入口**
 
 - 自动化测试：`backend/tests/test_resume_parser.py::test_extract_pdf_without_text_layer`, `backend/tests/test_resume_parser.py::test_run_parse_pdf_scan_cloud_success`, `backend/tests/test_resume_parser.py::test_run_parse_pdf_scan_returns_40003_warning`, `backend/tests/test_paddleocr.py::test_scanned_pdf_calls_cloud`, `backend/tests/test_paddleocr.py::test_page_limit_and_temp_cleanup`, `backend/tests/test_paddleocr.py::test_missing_token`, `backend/tests/test_paddleocr.py::test_missing_uvx`, `backend/tests/test_paddleocr.py::test_errors_are_safe`, `backend/tests/test_paddleocr.py::test_startup_is_bounded`
-- 人工/部署验证：T4：真实扫描件识别与 AI Studio 授权告知核验
-- 已知缺口：
-  - 新建页隐私告知尚未明确写出‘扫描件前 10 页发送至 AI Studio’（REQ-035，P5 待办）。
+- 人工/部署验证：backend/tests/e2e_p5_browser.py 检查 /new 页面云端 OCR 明确告知
 
-**备注**：DEC-011：按详细设计采用云端 OCR（最多前 10 页、不回退本地 OCR）；隐私告知补齐列入 P5 待办。
+**备注**：DEC-011：按详细设计采用云端 OCR（最多前 10 页、不回退本地 OCR）；P5 已补齐隐私告知。
 
 ## REQ-009 项目分析 D2（公开仓库）
 
@@ -247,7 +242,7 @@
 
 - [ ] 单仓库不存在/私有返回 42201；其他仓库继续；至少一份报告且有失败/降级记录时 analysis_status=partial。
 - [ ] 全部仓库失败时 analysis_status=failed，interview 留在 preparing，可调用 retry/analysis。
-- [ ] parse_status=done 且 analysis_status∈{done,partial} 时才推进到 awaiting_confirm。
+- [ ] parse_status=done 且 analysis_status∈{done,partial,needs_repos} 时才推进到 awaiting_confirm；needs_repos 允许用户不填仓库直接确认画像进入面试（REQ-044）。
 
 **验证入口**
 
@@ -415,41 +410,42 @@
 - **来源**：SRS 3.3 O1/O2；3.2.2；详细设计 §8
 - **优先级**：必须
 - **状态**：`implemented`（已实现）
-- **实现位置**：core/sse.py sse_event；api/stream.py _message_events/_stream；frontend/src/lib/sse.ts
+- **实现位置**：core/sse.py sse_event；api/stream.py _message_events/_queue_events/_stream；frontend/src/lib/sse.ts
 
 **验收条件（可测试）**
 
 - [ ] SSE 事件类型为 stage/status/token/done/error，帧格式 event: + data: JSON + 空行。
-- [ ] stage={stage,name}；status={text}；token={text}；done={message_id,interview_status}；error={code,message}。
+- [ ] stage={stage,name}；status={text}；token={text}；done={message_id,interview_status}；error={code,message}；排队 done.message_id=0/status=queued，停止生成旧任务输出 status+done.message_id=0/当前状态。
 - [ ] 定稿后按 12 字符切分 token 推送，客户端拼接与入库 content 一致；无事件 10 s 发 keep-alive 注释。
 
 **验证入口**
 
-- 自动化测试：`backend/tests/test_idempotency.py::test_five_stages_and_idempotent_replay`, `backend/tests/test_idempotency.py::test_answer_verification_is_saved_with_question`, `backend/tests/test_interviews_api.py::test_access_other_users_interview_forbidden`
-- 人工/部署验证：T4：浏览器逐段显示与刷新恢复走查（详细设计表3-9）
+- 自动化测试：`backend/tests/test_idempotency.py::test_five_stages_and_idempotent_replay`, `backend/tests/test_idempotency.py::test_answer_verification_is_saved_with_question`, `backend/tests/test_p5_quota_queue.py::test_queue_when_ten_running_and_resume_after_finish`, `backend/tests/test_p5_stop.py::test_stop_during_generation_discards_old_and_allows_immediate_retry`, `backend/tests/test_interviews_api.py::test_access_other_users_interview_forbidden`
+- 人工/部署验证：backend/tests/e2e_p5_browser.py 浏览器逐段展示、刷新恢复、排队与停止控制走查
 - 已知缺口：
   - token 事件是对已定稿文本切片，不是模型真实流式输出；首字时间指标按 EXEMPT-001 豁免（DEC-013）。
-  - 无独立自动化测试验证客户端拼接 text 与库内 content 逐字一致（T4 手动/设计用例）。
+
+**备注**：P5 增加排队与控制结果 done.message_id=0 约定。
 
 ## REQ-020 幂等提交、生成互斥与异常复位
 
 - **来源**：SRS 3.5；详细设计 §8；部署文档 SSE 断线说明
 - **优先级**：必须
 - **状态**：`implemented`（已实现）
-- **实现位置**：services/interview_engine.py reserve/release/run_round/_persist；api/stream.py
+- **实现位置**：services/interview_engine.py reserve/release/run_round/_persist；api/stream.py；generation_id 令牌
 
 **验收条件（可测试）**
 
 - [ ] 同一场重复 client_msg_id（大小写不敏感）不重复调用模型：已有面试官定稿则回放该消息；已有候选人消息无后续定稿则复用并继续。
 - [ ] generating=true 时 skip/finish/start 返回 40901；不同 client_msg_id 的并发生成请求返回 409，不写第二条作答。
-- [ ] 生成异常时通过 error 事件通知并尝试释放 generating；已提交的候选人消息保留，可用原 client_msg_id 重试。
+- [ ] 生成异常通过 error 事件通知并按 generation_id 条件释放 generating；已提交候选人消息保留，可用原 client_msg_id 重试；旧任务取消/新任务开始后旧任务不得覆盖新状态。
 
 **验证入口**
 
-- 自动化测试：`backend/tests/test_idempotency.py::test_five_stages_and_idempotent_replay`, `backend/tests/test_idempotency.py::test_failure_releases_lock_and_reuses_pending_answer`, `backend/tests/test_interviews_api.py::test_access_other_users_interview_forbidden`
+- 自动化测试：`backend/tests/test_idempotency.py::test_five_stages_and_idempotent_replay`, `backend/tests/test_idempotency.py::test_failure_releases_lock_and_reuses_pending_answer`, `backend/tests/test_p5_stop.py::test_stop_during_generation_discards_old_and_allows_immediate_retry`, `backend/tests/test_p5_stop.py::test_stop_auth_ownership_and_stale_release`, `backend/tests/test_interviews_api.py::test_access_other_users_interview_forbidden`
 - 人工/部署验证：无
 
-**备注**：幂等匹配先于 generating 检查；重复键在生成中仍按回放/待定逻辑处理。
+**备注**：幂等匹配先于 generating 检查；P5 增加 generation_id 防止旧任务误复位/误写回。
 
 ## REQ-021 断线后后台继续定稿与报告派发
 
@@ -460,16 +456,16 @@
 
 **验收条件（可测试）**
 
-- [ ] 单轮生成在独立线程执行，浏览器断开/刷新不取消定稿与数据库写入。
+- [ ] 单轮生成在独立线程执行，浏览器断开/刷新不取消定稿与数据库写入（与用户主动停止生成明确区分）。
 - [ ] SSE 结束（或断线）后若本轮使会话 finished，仍会派发 run_report；刷新后通过 messages/detail 同步可见结果。
 - [ ] 前端请求结束无论成功与否都重新同步 detail 与 messages。
 
 **验证入口**
 
-- 自动化测试：`backend/tests/test_idempotency.py::test_five_stages_and_idempotent_replay`, `backend/tests/test_report.py::test_finish_once_download_and_access`, `backend/tests/test_report.py::test_concurrent_claim`
-- 人工/部署验证：T4：提交后关闭页面/刷新，确认定稿与报告仍生成（详细设计表3-9 用例 06/07）
-- 已知缺口：
-  - 后台线程定稿有单测覆盖，但浏览器主动断连场景无自动化测试（依赖手动 T4）。
+- 自动化测试：`backend/tests/test_idempotency.py::test_five_stages_and_idempotent_replay`, `backend/tests/test_report.py::test_finish_once_download_and_access`, `backend/tests/test_report.py::test_concurrent_claim`, `backend/tests/test_p5_stop.py::test_stop_during_generation_discards_old_and_allows_immediate_retry`
+- 人工/部署验证：backend/tests/e2e_p5_browser.py（真实浏览器继续/停止/恢复/报告流程）
+
+**备注**：P5 停止生成仅取消当前单轮业务写回；断线续跑行为保持不变。
 
 ## REQ-022 面试官提问幻觉校验、修正与备选问题
 
@@ -502,14 +498,14 @@
 
 - [ ] skip 返回 SSE 并跳过当前阶段全部方向；finish 结束 running 面试并置 finished/ended_at/方向 done，重复 finish 幂等。
 - [ ] generating=true 时 skip/finish 返回 40901。
-- [ ] 停止生成控制延期后续迭代 P5，当前不提供按钮/接口（DEC-012）。
+- [ ] 停止生成控制已单独在 REQ-043 实现并测试，不再延期。
 
 **验证入口**
 
 - 自动化测试：`backend/tests/test_idempotency.py::test_failure_releases_lock_and_reuses_pending_answer`, `backend/tests/test_report.py::test_finish_once_download_and_access`
-- 人工/部署验证：无
+- 人工/部署验证：backend/tests/e2e_p5_browser.py（结束面试与报告）
 
-**备注**：DEC-011：跳过当前阶段；DEC-012：停止生成延期 P5。
+**备注**：DEC-011：跳过当前阶段；停止生成见 REQ-043（DEC-015）。
 
 ## REQ-024 面试评估报告生成、校验与总分
 
@@ -619,66 +615,63 @@
 
 - **来源**：SRS 3.4；3.6.2；详细设计 §14.7
 - **优先级**：必须
-- **状态**：`deferred`（暂不实现）
-- **实现位置**：config.py RESUME_RETENTION_DAYS=30；无 services/cleanup.py 或 lifespan 清理调用
+- **状态**：`implemented`（已实现）
+- **实现位置**：services/cleanup.py cleanup_expired_resumes/run_cleanup_once；main.py lifespan 启动执行+周期守护线程；config.py RESUME_RETENTION_DAYS/CLEANUP_INTERVAL_SECONDS
 
 **验收条件（可测试）**
 
-- [ ] 服务启动或定时任务删除超过 30 天的 uploads 简历原件，并将对应 interviews.resume_path 置空。
-- [ ] 清理不删除面试记录/消息/报告；失败不阻断启动。
-- [ ] 新建页隐私告知与实际保留行为一致。
+- [ ] 启动时与运行期周期清理超过 30 天的 uploads 简历原件（created_at < now-30天，恰好 30 天保留），并清空 interviews.resume_path；面试记录/消息/画像/报告保留。
+- [ ] 文件已不存在时补清路径；删除失败保留路径可重试；DB 更新失败后文件缺失可由下次清理恢复；重复执行幂等；与用户主动删除通过行锁串行化。
+- [ ] 只处理 uploads/<文件名> 且解析位于上传目录内的路径，不误删上传目录外文件；失败不阻断启动；日志不泄露正文/敏感信息；新建页告知与实际一致。
 
 **验证入口**
 
-- 自动化测试：无
-- 人工/部署验证：无
-- 已知缺口：
-  - 延期 P5（DEC-012），当前版本未实现自动清理；新建页隐私告知仍写‘保留 30 天后自动删除’，为待修复合规项。
+- 自动化测试：`backend/tests/test_p5_cleanup.py::test_cleanup_boundary_retains_recent_and_preserves_records`, `backend/tests/test_p5_cleanup.py::test_cleanup_missing_file_clears_path`, `backend/tests/test_p5_cleanup.py::test_cleanup_delete_failure_keeps_path_for_retry`, `backend/tests/test_p5_cleanup.py::test_cleanup_db_failure_recovers_next_run`, `backend/tests/test_p5_cleanup.py::test_cleanup_never_deletes_outside_upload_dir`, `backend/tests/test_p5_cleanup.py::test_run_cleanup_once_never_raises`, `backend/tests/test_p5_cleanup.py::test_cleanup_and_user_delete_serialize`
+- 人工/部署验证：backend/tests/e2e_p5_browser.py 检查 /new 隐私告知与 30 天清理说明一致
 
-**备注**：DEC-012：延期 P5，本期不纳入验收；新建页告知仍承诺自动删除，记录在 REQ-035。
+**备注**：DEC-015；实验对比见 experiments/p5-experiments.md §4。
 
 ## REQ-030 活动会话上限 10 与排队
 
 - **来源**：SRS 2.3；3.1；3.5；4.4
 - **优先级**：必须
-- **状态**：`deferred`（暂不实现）
-- **实现位置**：config.py MAX_ACTIVE_SESSIONS=10；schemas/前端/状态允许 queued；无排队/占位逻辑
+- **状态**：`implemented`（已实现）
+- **实现位置**：services/quota.py prepare_start_slot/queued_position/start_serialization_lock；services/interview_engine.py reserve；schemas/InterviewDetail.queue_position；frontend interview 页排队轮询
 
 **验收条件（可测试）**
 
-- [ ] status=running 的会话达到 10 时，新会话 start 前被置为 queued 并返回排队信息。
-- [ ] 前端轮询后重新调用 start，有空位时进入 running；优先保障已开始会话。
-- [ ] queued 状态不会绕过幂等/归属/状态校验。
+- [ ] 全局 status=running 会话达到 MAX_ACTIVE_SESSIONS=10 时，新 start 置 queued 并返回包含排队位置的 SSE 信息；GET 详情返回 queue_position；不扣额度、不写消息。
+- [ ] 全局命名锁与行锁串行化计数/状态提交，多用户并发不突破 10；finish/自然结束/删除立即释放空位，排队请求重试时仅空位数个成功，其余继续 queued。
+- [ ] 已开始会话不受影响；前端展示排队状态并每 3s 自动重试，有空位时进入 running；重启后 running/queued 状态与计数从数据库恢复；归属/幂等/互斥规则不绕过。
 
 **验证入口**
 
-- 自动化测试：无
-- 人工/部署验证：无
-- 已知缺口：
-  - 延期 P5（DEC-012），当前未实现；queued 仅作为状态/前端兼容值。
+- 自动化测试：`backend/tests/test_p5_quota_queue.py::test_queue_when_ten_running_and_resume_after_finish`, `backend/tests/test_p5_quota_queue.py::test_concurrent_starts_respect_active_limit`, `backend/tests/test_p5_quota_queue.py::test_queued_retry_race_for_one_released_slot`, `backend/tests/test_p5_quota_queue.py::test_restart_preserves_states_and_clears_generating`
+- 人工/部署验证：backend/tests/e2e_p5_browser.py（触发排队、释放空位后自动恢复面试）
 
-**备注**：DEC-012：活动会话上限与排队延期 P5，本期不纳入验收。
+**备注**：P5 实现；不承诺严格 FIFO/空闲会话超时回收（DEC-016 待确认默认口径）。
 
 ## REQ-031 请求限流与 42901 语义
 
 - **来源**：概要设计 4.2.4（4）；SRS 3.3 O4（42901 检索额度用完）
 - **优先级**：补充
-- **状态**：`partial`（部分实现/未验证）
-- **实现位置**：core/errors.py RATE_LIMIT=42901；GitHub/Tavily 上游 403/429 映射；无登录/接口级限流
+- **状态**：`implemented`（已实现）
+- **实现位置**：core/rate_limit.py SlidingWindowLimiter；config.py RATE_LIMIT_*；api/auth.py、interviews.py、stream.py、users.py 校验点；GitHub/Tavily 上游映射
 
 **验收条件（可测试）**
 
-- [ ] 登录等敏感接口按频率限制，超限返回 42901（概要设计要求；延期后续迭代 P5，本期不验收）。
-- [ ] 上游 GitHub/Tavily 限流映射 42901（已实现）。
+- [ ] 登录、注册、新建面试、单轮 LLM（start/answers/skip）、报告结束/重试、模型配置写入按来源/用户滑动窗口限流；超限返回 HTTP 429 + code 42901 + retry_after_s，与额度不足 42902 区分。
+- [ ] 上游 GitHub/Tavily 限流仍映射 42901；SSE 长连接持续时间不计入限流，队列轮询 GET 不受影响；仅信任本机回环反代转发的 X-Forwarded-For。
+- [ ] 阈值集中在 config.py 可维护可测试；单进程内存实现重启清零/多进程不共享的限制写入部署文档。
 
 **验证入口**
 
-- 自动化测试：`backend/tests/test_tools.py::test_rate_limited_403_maps_42901`, `backend/tests/test_tools.py::test_search_429_maps_42901`
+- 自动化测试：`backend/tests/test_p5_rate_limit.py::test_login_rate_limit_and_42901_format`, `backend/tests/test_p5_rate_limit.py::test_register_rate_limit`, `backend/tests/test_p5_rate_limit.py::test_high_cost_create_interview_rate_limit`, `backend/tests/test_p5_rate_limit.py::test_queue_polling_not_rate_limited`, `backend/tests/test_tools.py::test_rate_limited_403_maps_42901`, `backend/tests/test_tools.py::test_search_429_maps_42901`
 - 人工/部署验证：无
 - 已知缺口：
-  - 应用层请求频率限制延期 P5（DEC-012）；上游 GitHub/Tavily 42901 映射已实现并有测试。
+  - 单进程内存限流在多 worker 部署下不共享计数（部署文档固定 --workers 1）。
 
-**备注**：DEC-012：应用层限流延期 P5。
+**备注**：P5 实现；阈值默认值按 DEC-016 待负责人确认可调整。
 
 ## REQ-032 结构化输出校验、重试与 LLM 适配
 
@@ -704,22 +697,19 @@
 
 - **来源**：SRS 3.3 O4；3.5；详细设计 §6/§14
 - **优先级**：必须
-- **状态**：`partial`（部分实现/未验证）
-- **实现位置**：core/errors.py AppError/register_exception_handlers；全项目 AppError 抛出点
+- **状态**：`implemented`（已实现）
+- **实现位置**：core/errors.py AppError/register_exception_handlers；全项目 AppError 抛出点；42901/42902 实际触发路径
 
 **验收条件（可测试）**
 
-- [ ] 所有接口错误返回 {code, message, detail?}；code 5 位整数，前 3 位对应 HTTP 状态（内部 50000 等）。
+- [ ] 所有接口错误返回 {code, message, detail?}；code 5 位整数，前 3 位对应 HTTP 状态（内部 50000 等）；Pydantic 校验异常 detail 可安全 JSON 序列化。
 - [ ] 请求 Pydantic 校验失败返回 HTTP 400 + 40000；未命中路由返回 404 + 40401；未捕获异常返回 500 + 50000 且不泄露堆栈。
-- [ ] SSE error 事件携带与 REST 一致的业务错误码。
-- [ ] 所有登记错误码均有可达场景（当前 42902/40302/42901 部分/未接入）。
+- [ ] SSE error 事件携带与 REST 一致的业务错误码；登记错误码 42901（应用层限流）与 42902（免费额度不足）均有实际触发路径与测试。
 
 **验证入口**
 
-- 自动化测试：`backend/tests/test_health.py::test_unknown_api_route_404_format`, `backend/tests/test_auth.py::test_register_validation_error`, `backend/tests/test_auth.py::test_registration_closed_without_db`, `backend/tests/test_idempotency.py::test_failure_releases_lock_and_reuses_pending_answer`, `backend/tests/test_tools.py::test_get_repo_404_maps_42201`
+- 自动化测试：`backend/tests/test_health.py::test_unknown_api_route_404_format`, `backend/tests/test_auth.py::test_register_validation_error`, `backend/tests/test_auth.py::test_registration_closed_without_db`, `backend/tests/test_idempotency.py::test_failure_releases_lock_and_reuses_pending_answer`, `backend/tests/test_tools.py::test_get_repo_404_maps_42201`, `backend/tests/test_p5_llm_config.py::test_llm_config_validation_and_auth`, `backend/tests/test_p5_quota_queue.py::test_free_quota_limit_idempotent_and_not_running`, `backend/tests/test_p5_rate_limit.py::test_login_rate_limit_and_42901_format`
 - 人工/部署验证：无
-- 已知缺口：
-  - 42902（额度用完）与 42901（应用层限流）因对应功能未实现，当前不可达。
 
 **备注**：错误码权威清单见 generated/errors-config.md。
 
@@ -727,44 +717,44 @@
 
 - **来源**：SRS 3.6.1；3.2.3
 - **优先级**：必须
-- **状态**：`partial`（部分实现/未验证）
-- **实现位置**：core/security.py；core/deps.py；core/logger.py；部署文档 HTTPS/Caddy
+- **状态**：`implemented`（已实现）
+- **实现位置**：core/security.py；core/deps.py；core/logger.py；api/users.py llm-config；services/storage.py；部署文档 HTTPS/Caddy
 
 **验收条件（可测试）**
 
-- [ ] 密码仅存 bcrypt 哈希；JWT 带过期时间；用户自定义 Key 使用 AES-256-GCM（密文+nonce）存储，接口不明文回显。
+- [ ] 密码仅存 bcrypt 哈希；JWT 带过期时间；用户自定义 Key 使用 AES-256-GCM（密文+nonce）存储，接口不明文回显，日志不输出密钥/密文。
 - [ ] 项目密钥只在环境变量/.env，不入库、不进前端；日志不打印密码/令牌/API Key/简历全文/OCR 正文。
-- [ ] 每个业务接口校验登录与资源归属；删除本人面试与简历原件可用。
-- [ ] 正式部署通过 HTTPS 对外（部署文档 Caddy）。
+- [ ] 每个业务接口校验登录与资源归属；删除本人面试与简历原件可用；自定义模型 base_url 服务端强制 HTTPS 并拒绝本机/内网地址。
+- [ ] 正式部署通过 HTTPS 对外（部署文档 Caddy），应用限流信任来源限定本机反代。
 
 **验证入口**
 
-- 自动化测试：`backend/tests/test_security.py::test_password_hash_roundtrip`, `backend/tests/test_security.py::test_jwt_expired`, `backend/tests/test_security.py::test_jwt_garbage`, `backend/tests/test_security.py::test_jwt_wrong_signature`, `backend/tests/test_security.py::test_aes_gcm_roundtrip`, `backend/tests/test_interviews_api.py::test_access_other_users_interview_forbidden`
+- 自动化测试：`backend/tests/test_security.py::test_password_hash_roundtrip`, `backend/tests/test_security.py::test_jwt_expired`, `backend/tests/test_security.py::test_jwt_garbage`, `backend/tests/test_security.py::test_jwt_wrong_signature`, `backend/tests/test_security.py::test_aes_gcm_roundtrip`, `backend/tests/test_p5_llm_config.py::test_llm_config_put_encrypts_and_never_returns_key`, `backend/tests/test_p5_stop.py::test_stop_auth_ownership_and_stale_release`, `backend/tests/test_interviews_api.py::test_access_other_users_interview_forbidden`
 - 人工/部署验证：部署文档 §4～§6：systemd + Caddy HTTPS + 健康检查验收
 - 已知缺口：
-  - HTTPS 由部署反代保证，应用本身不强制；自定义模型配置接口缺失使用户 Key 写入路径未闭环。
-  - 尚无 Nginx/Caddy 访问日志脱敏与审计测试。
+  - 反代访问日志脱敏与审计仍由部署侧配置负责（未纳入自动化）。
+
+**备注**：P5 关闭自定义模型 Key 写入路径；base_url HTTPS 与内网地址限制见 INV-017。
 
 ## REQ-035 合规：隐私告知、AI 标识与公开数据
 
 - **来源**：SRS 3.6.2；3.6.3
 - **优先级**：必须
-- **状态**：`partial`（部分实现/未验证）
-- **实现位置**：frontend/src/app/new/page.tsx 隐私勾选；interview/report/replay 页 AI 标识；services/research.py 隐私过滤
+- **状态**：`implemented`（已实现）
+- **实现位置**：frontend/src/app/new/page.tsx 隐私告知与勾选；interview/report/replay 页 AI 标识；report_markdown notice；services/cleanup.py 30 天清理；services/research.py 隐私过滤
 
 **验收条件（可测试）**
 
-- [ ] 上传前展示隐私告知并要求勾选同意，未勾选不能提交。
+- [ ] 上传前展示隐私告知并要求勾选同意，未勾选不能提交；告知与 30 天自动清理一致，并明确无有效文字层扫描件 PDF 最多前 10 页可能发送至 AI Studio 云端 OCR。
 - [ ] 面试页、报告页、回放页、Markdown 报告均标注“内容由 AI 生成，仅供训练参考”。
 - [ ] 检索只访问公开数据；发给检索服务的词不含姓名/电话/邮箱；网页来源在报告中保留 URL。
 
 **验证入口**
 
-- 自动化测试：`backend/tests/test_research_whitelist.py::test_query_with_candidate_name_blocked`, `backend/tests/test_research_whitelist.py::test_query_with_phone_or_email_blocked`, `backend/tests/test_report.py::test_finish_once_download_and_access`
-- 人工/部署验证：T4：/new 未勾选不提交、浏览器三处 AI 标识检查
-- 已知缺口：
-  - 30 天简历自动清理延期 P5（DEC-012），新建页隐私告知仍写自动删除，需在 P5 前修复告知或实现清理。
-  - 扫描件 OCR 将前 10 页发送至 AI Studio，告知文案未明确披露（P5 待办）。
+- 自动化测试：`backend/tests/test_research_whitelist.py::test_query_with_candidate_name_blocked`, `backend/tests/test_research_whitelist.py::test_query_with_phone_or_email_blocked`, `backend/tests/test_report.py::test_finish_once_download_and_access`, `backend/tests/test_p5_cleanup.py::test_cleanup_boundary_retains_recent_and_preserves_records`
+- 人工/部署验证：backend/tests/e2e_p5_browser.py（未勾选禁用提交、隐私告知文案、面试/报告/回放/Markdown AI 标识）
+
+**备注**：P5 已实现 30 天清理并补齐扫描件云端 OCR 告知。
 
 ## REQ-036 三步准备流程与页面状态反馈
 
@@ -791,22 +781,22 @@
 - **来源**：SRS 3.6.4；测试计划 T1～T5
 - **优先级**：必须
 - **状态**：`implemented`（已实现）
-- **实现位置**：backend/tests/ 17 个自动收集测试文件（191 项）+ live_report.py 手工在线脚本；frontend eslint.config.mjs；详细设计/测试计划
+- **实现位置**：backend/tests/ 自动收集测试文件（含 P5 5 个离线测试文件 + live_p5.py/e2e_p5_browser.py 手工验收）；backend/scripts/p5_experiments.py；frontend eslint.config.mjs
 
 **验收条件（可测试）**
 
-- [ ] 核心逻辑（状态机、幻觉校验、证据白名单、报告评分/引文、安全原语）有单元测试且默认不联网。
-- [ ] pytest 收集 191 项；-k 'not ping' 全通过（允许数据库不可达时 skip）；在线 LLM 测试可单独运行。
-- [ ] 前端 ESLint 0 error，next build 成功；支持会话回放复现问题。
+- [ ] 核心逻辑（状态机、幻觉校验、证据白名单、报告评分/引文、安全原语、P5 额度/排队/清理/限流/停止生成）有单元测试且默认不联网。
+- [ ] pytest 默认收集通过（-k 'not ping' 全通过，数据库不可达时相关用例按既有约定 skip）；真实 LLM 与 Chrome 浏览器验收脚本可单独执行。
+- [ ] 前端 ESLint 0 error，next build 成功；支持会话回放复现问题；关键并发性质有真实 MySQL 实验记录。
 
 **验证入口**
 
-- 自动化测试：`backend/tests/test_state_machine.py::test_followup_limits`, `backend/tests/test_hallucination.py::test_grounded_question_and_fallback`, `backend/tests/test_research_whitelist.py::test_save_rejects_url_outside_whitelist`, `backend/tests/test_report.py::test_half_up_and_weight_validation`, `backend/tests/test_security.py::test_password_hash_roundtrip`
-- 人工/部署验证：cd frontend && npm run lint && npm run build；uv run pytest -q -k 'not ping'（当前实测 190 passed, 1 deselected）
+- 自动化测试：`backend/tests/test_state_machine.py::test_followup_limits`, `backend/tests/test_hallucination.py::test_grounded_question_and_fallback`, `backend/tests/test_research_whitelist.py::test_save_rejects_url_outside_whitelist`, `backend/tests/test_report.py::test_half_up_and_weight_validation`, `backend/tests/test_security.py::test_password_hash_roundtrip`, `backend/tests/test_p5_quota_queue.py::test_concurrent_starts_respect_active_limit`, `backend/tests/test_p5_stop.py::test_stop_during_generation_discards_old_and_allows_immediate_retry`
+- 人工/部署验证：cd frontend && npm run lint && npm run build；uv run pytest -q -k 'not ping'；uv run pytest backend/tests/live_p5.py -s；uv run --with playwright python backend/tests/e2e_p5_browser.py；uv run python backend/scripts/p5_experiments.py
 - 已知缺口：
-  - 前端按测试计划只做 ESLint/next build 静态检查，无组件/E2E 自动化（设计约定）。
+  - 前端交互自动化以独立 Playwright 验收脚本执行，不纳入默认 npm 脚本/CI 依赖。
 
-**备注**：测试计划已同步实际 17 个测试文件、191 项 + live_report.py 手工在线；DEC-006。
+**备注**：测试计划同步实际测试文件与手工入口；DEC-006。
 
 ## REQ-038 精度与结果质量指标
 
@@ -875,7 +865,7 @@
 - 已知缺口：
   - 自动化验证仅覆盖健康检查与配置必需项；服务部署/HTTPS/备份恢复依赖人工验收。
 
-## REQ-041 暂不实现与 P5 后续迭代项
+## REQ-041 暂不实现与后续迭代项
 
 - **来源**：SRS 2.2/2.3/4.4 可选；详细设计表2-16；Plan §12
 - **优先级**：可选
@@ -884,18 +874,18 @@
 
 **验收条件（可测试）**
 
-- [ ] TTS 播报、ASR 语音作答、面试错题集、简历优化建议、多面试官、按岗位调整考察侧重不纳入第一版验收。
-- [ ] P5 后续迭代项：每日免费额度、活动会话排队、30 天清理、自定义模型配置入口/设置页、应用层限流、停止生成不纳入本期验收（DEC-012）。
-- [ ] 如后续实现，应新增/更新需求 ID、验收条件、数据/接口契约与测试，不修改既有需求语义。
+- [ ] TTS 播报、ASR 语音作答、面试错题集、简历优化建议、多面试官、按岗位调整考察侧重不纳入本期验收。
+- [ ] DEC-012 历史延期项（每日免费额度、活动会话排队、30 天清理、自定义模型配置入口/设置页、应用层限流、停止生成）已在 P5 按 DEC-015 实现并分别登记于 REQ-003/004/029/030/031/043。
+- [ ] 如后续实现暂不实现项，应新增/更新需求 ID、验收条件、数据/接口契约与测试，不修改既有需求语义。
 
 **验证入口**
 
 - 自动化测试：无
 - 人工/部署验证：无
 - 已知缺口：
-  - TTS/ASR 与 M3、M10 模块在总体设计保留为可选，不在当前测试范围。
+  - TTS/ASR 与 M3/M10 模块仍为可选，不在当前测试范围。
 
-**备注**：详细设计 2.7/表2-16 已登记暂不实现清单；P5 后续迭代见 DEC-012。
+**备注**：详细设计 2.7/表2-16 已登记暂不实现清单；P5 六项已完成，见 DEC-015。
 
 ## REQ-042 健康检查与配置外置
 
@@ -918,3 +908,45 @@
   - lifespan 的 create_all/reset_zombie_tasks 无直接集成测试（有 test_health 与代码检查）。
 
 **备注**：配置键清单见 generated/errors-config.md；spec_check 校验 .env.example 与 Settings 键一致。
+
+## REQ-043 停止生成控制
+
+- **来源**：DEC-012（P5 范围）；DEC-015；REQ-023/REQ-020/REQ-021
+- **优先级**：必须
+- **状态**：`implemented`（已实现）
+- **实现位置**：models/orm.py Interview.generation_id；core/migrations.py 兼容补列；services/interview_engine.py reserve/_check_current/release/_persist/GenerationCancelled；agent/llm.py structured_generate cancel_check；api/stream.py POST /interviews/{id}/stop（别名 /stop-generation、/cancel）；frontend interview 页停止按钮
+
+**验收条件（可测试）**
+
+- [ ] POST /interviews/{id}/stop（需登录与归属）取消当前生成：递增 generation_id、复位 generating、返回 {id,status,generating,stopped}；重复停止幂等；开场未落库停止恢复 ready 并返还免费额度。
+- [ ] 停止后旧任务即使在模型调用中、刚返回、即将提交或新一轮已开始，也不能写回旧消息、覆盖新任务、推进阶段、触发报告或误清新锁；已提交候选人回答保留，可立即用原 client_msg_id 重试。
+- [ ] 本地等待可在模型阻塞时快速中止（守护线程+200ms 取消轮询）；明确不保证终止上游推理与计费；浏览器断开/刷新仍按原行为继续定稿；前端提供停止生成按钮并恢复可重试状态。
+
+**验证入口**
+
+- 自动化测试：`backend/tests/test_p5_stop.py::test_stop_during_generation_discards_old_and_allows_immediate_retry`, `backend/tests/test_p5_stop.py::test_stop_failed_free_start_refunds_and_restores_ready`, `backend/tests/test_p5_stop.py::test_stop_auth_ownership_and_stale_release`
+- 人工/部署验证：backend/tests/live_p5.py::test_live_default_interview_stop_continue_and_report（真实模型生成中停止、重试、报告）；backend/tests/e2e_p5_browser.py（浏览器停止按钮与重试/继续面试）
+- 已知缺口：
+  - 同步 SDK 无法验证真正终止上游推理/计费（仅取消业务写回与本地等待）。
+
+**备注**：P5 实现；停止后保留候选人回答、不保留部分面试官内容、不提供编辑重发的默认语义见 DEC-016。
+
+## REQ-044 简历仓库来源与准备阶段并发（地址抽取/并发分析/needs_repos/主页候选）
+
+- **来源**：负责人需求变更（仓库来源改为简历）；DEC-018
+- **优先级**：必须
+- **状态**：`implemented`（已实现）
+- **实现位置**：api/interviews.py create_interview/update_interview_repos；services/tasks.py run_preparation_tasks/advance_after_preparation；services/resume_parser.py extract_text/extract_github_refs/run_parse；services/project_analysis.py run_analysis/match_profile_to_repos/finalize_repo_candidates；agent/tools/github.py list_user_repos；models/orm.py repo_candidates/homepage_urls；frontend new/prepare
+
+**验收条件（可测试）**
+
+- [ ] POST /interviews 不再必填 repo_urls（仍兼容可选手工 1~3 个）；第 1 阶段 extract_text 后，LLM 画像解析与「正则抽地址+并发仓库分析」并行；run_analysis 并发分析仓库；LLM projects[].repo_url 仅补充合并去重。
+- [ ] 正则抽取 GitHub 仓库与个人主页地址并归一化去重（≤3 个自动分析，超 3 个交用户选择）；仅主页时调用 GitHub API 列出公开仓库并与画像项目匹配，匹配 1~3 个自动绑定并触发分析（每项目最高分），0 个或 >3 个留在 needs_repos。
+- [ ] 无地址/无可分析仓库/候选待选择时 analysis_status=needs_repos，准备页使用弹窗补充/选择仓库；候选超过 3 个且存在项目时弹窗让用户自己匹配项目（project_matches 写回项目 repo_url），PUT /interviews/{id}/repos 重新触发分析；needs_repos 不阻塞确认画像进入面试；并发写 warnings/token_usage 不丢更新。
+
+**验证入口**
+
+- 自动化测试：`backend/tests/test_resume_parser.py::test_extract_pdf_keeps_link_annotation_target`, `backend/tests/test_resume_parser.py::test_extract_docx_keeps_hyperlink_relationship_target`, `backend/tests/test_resume_parser.py::test_extract_github_refs_rules`, `backend/tests/test_resume_parser.py::test_extract_github_refs_real_resume_samples`, `backend/tests/test_tools.py::test_list_user_repos_normalizes_public_list`, `backend/tests/test_tools.py::test_list_user_repos_404_maps_error`, `backend/tests/test_project_analysis.py::test_run_analysis_analyzes_repos_concurrently`, `backend/tests/test_project_analysis.py::test_match_profile_to_repos_ranks_and_thresholds`, `backend/tests/test_project_analysis.py::test_concurrent_warnings_and_token_usage_no_loss`, `backend/tests/test_interviews_api.py::test_create_extracts_repo_from_resume_text`, `backend/tests/test_interviews_api.py::test_create_too_many_repos_needs_selection_and_can_select`, `backend/tests/test_interviews_api.py::test_create_no_repo_needs_repos_and_confirm_without_repo`, `backend/tests/test_interviews_api.py::test_create_homepage_only_auto_binds_matched_repo`, `backend/tests/test_interviews_api.py::test_create_homepage_only_unmatched_stays_needs_repos`, `backend/tests/test_interviews_api.py::test_create_homepage_more_than_three_matched_requires_user_matching`, `backend/tests/test_interviews_api.py::test_update_repos_validation_and_state_rules`
+- 人工/部署验证：backend/scripts/repo_source_experiments.py（离线抽取/正则；--live-match 真实 GitHub 主页匹配）
+
+**备注**：DEC-018：负责人 2026-12-23 确认主页匹配自动绑定、needs_repos 弹窗、候选 >3 由用户自己匹配项目；工程方案已落地。

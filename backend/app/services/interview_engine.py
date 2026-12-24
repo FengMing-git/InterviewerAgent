@@ -16,6 +16,12 @@ from app.models.orm import Interview, Message, User
 from app.models.schemas import AnswerRequest, AnswerVerification, MessageOut, QuestionDirection
 from app.services import hallucination
 from app.services.answer_verify import Conclusion, Decision, Lookup, Verification
+from app.services.quota import (
+    QueueResult,
+    prepare_start_slot,
+    refund_start_quota,
+    start_serialization_lock,
+)
 from app.services.state_machine import STAGE_NAMES, Transition, advance
 from app.services.tasks import task_session
 
@@ -37,6 +43,10 @@ SYSTEM = (
 )
 
 
+class GenerationCancelled(Exception):
+    """当前生成任务已被用户停止或被新一轮生成取代（旧任务不得写回）。"""
+
+
 @dataclass
 class Round:
     interview: Interview
@@ -44,6 +54,7 @@ class Round:
     action: str
     history: list[MessageOut]
     answer: MessageOut | None
+    generation_id: int = 0
 
 
 def lock_interview(db: Session, interview_id: int) -> Interview:
@@ -63,9 +74,22 @@ def messages_query(interview_id: int):
     return select(Message).where(Message.interview_id == interview_id).order_by(Message.seq)
 
 
-def reserve(db: Session, interview_id: int, action: str, body: AnswerRequest | None = None) -> Round | MessageOut:
+def reserve(
+    db: Session, interview_id: int, action: str, body: AnswerRequest | None = None,
+) -> Round | MessageOut | QueueResult:
     # 鉴权依赖可能已建立 MySQL RR 快照；先结束读事务，再以行锁串行化写操作。
     db.rollback()
+    if action == "start":
+        # 全局命名锁串行化「活跃会话计数 + 免费额度 + 开始状态」的提交，
+        # 防止并发 start 突破 10 个 running 或 4 场免费额度上限。
+        with start_serialization_lock(db):
+            return _reserve_locked(db, interview_id, action, body)
+    return _reserve_locked(db, interview_id, action, body)
+
+
+def _reserve_locked(
+    db: Session, interview_id: int, action: str, body: AnswerRequest | None,
+) -> Round | MessageOut | QueueResult:
     interview = lock_interview(db, interview_id)
     history = [MessageOut.model_validate(m) for m in db.scalars(messages_query(interview_id))]
     answer = None
@@ -88,7 +112,16 @@ def reserve(db: Session, interview_id: int, action: str, body: AnswerRequest | N
     if history and history[-1].role == "candidate" and answer is None:
         raise AppError(GENERATING, "上一条回答尚未完成，请先重试该回答", status=409)
 
-    user = db.get(User, interview.user_id)
+    if action == "start":
+        user = db.scalar(select(User).where(User.id == interview.user_id).with_for_update())
+        if user is None:
+            raise AppError(NOT_FOUND, "用户不存在", status=404)
+        queued = prepare_start_slot(db, interview, user)
+        if queued is not None:
+            db.commit()
+            return queued
+    else:
+        user = db.get(User, interview.user_id)
     if body and answer is None:
         last = history[-1]
         message = Message(
@@ -100,16 +133,35 @@ def reserve(db: Session, interview_id: int, action: str, body: AnswerRequest | N
         db.flush()
         answer = MessageOut.model_validate(message)
         history.append(answer)
+    generation_id = int(interview.generation_id or 0) + 1
+    interview.generation_id = generation_id
     interview.generating = True
     db.commit()
-    return Round(interview, user, action, history, answer)
+    return Round(interview, user, action, history, answer, generation_id)
 
 
-def release(interview_id: int) -> None:
+def release(interview_id: int, generation_id: int | None = None) -> None:
+    """释放生成锁；仅当前 generation 生效，旧任务不得覆盖新任务状态。"""
     with task_session() as db:
         interview = lock_interview(db, interview_id)
-        interview.generating = False
+        if generation_id is not None and int(interview.generation_id or 0) != generation_id:
+            db.rollback()
+            return
+        if interview.generating:
+            interview.generating = False
+        # 开场尚未成功落库即失败：回到 ready 并返还本次免费额度
+        if interview.started_at is None and interview.status == "running":
+            interview.status = "ready"
+            refund_start_quota(db, interview)
         db.commit()
+
+
+def _check_current(turn: Round) -> None:
+    """检查本任务是否仍是当前 generation；被停止/取代则抛 GenerationCancelled。"""
+    with task_session() as db:
+        row = db.get(Interview, turn.interview.id)
+        if row is None or int(row.generation_id or 0) != turn.generation_id:
+            raise GenerationCancelled()
 
 
 def run_round(turn: Round, emit: Emit) -> tuple[MessageOut, str]:
@@ -119,11 +171,16 @@ def run_round(turn: Round, emit: Emit) -> tuple[MessageOut, str]:
     llms = {}
 
     def generate(system, prompt, schema, purpose="question"):
+        _check_current(turn)
         if purpose not in llms:
             llms[purpose] = get_llm(turn.user, purpose=purpose)
-        result = structured_generate(llms[purpose], system, prompt, schema, purpose="面试单轮")
+        result = structured_generate(
+            llms[purpose], system, prompt, schema, purpose="面试单轮",
+            cancel_check=lambda: _check_current(turn),
+        )
         usage[0] += result.input_tokens
         usage[1] += result.output_tokens
+        _check_current(turn)
         return result.parsed
 
     directions = _directions(interview)
@@ -149,7 +206,13 @@ def run_round(turn: Round, emit: Emit) -> tuple[MessageOut, str]:
         if decision.need_verify:
             emit("status", {"text": "正在核实……"})
             def conclude(system: str, prompt: str, schema: type[Conclusion]):
-                return structured_generate(llms["verify"], system, prompt, schema, purpose="回答核实")
+                _check_current(turn)
+                result = structured_generate(
+                    llms["verify"], system, prompt, schema, purpose="回答核实",
+                    cancel_check=lambda: _check_current(turn),
+                )
+                _check_current(turn)
+                return result
 
             item, tokens = lookup.run(decision.verify_targets, answer.content, conclude)
             usage[0] += tokens[0]
@@ -259,6 +322,10 @@ def _evidence(interview: Interview, direction: QuestionDirection | None) -> dict
 def _persist(turn, move, question, original, corrected, item, usage, started) -> tuple[MessageOut, str]:
     with task_session() as db:
         interview = lock_interview(db, turn.interview.id)
+        if int(interview.generation_id or 0) != turn.generation_id:
+            # 用户已停止或新一轮已开始：丢弃旧任务结果，不改阶段/消息/报告状态。
+            db.rollback()
+            raise GenerationCancelled()
         # P2 核验可在模型调用期间追加第 4 阶段；保留未过期的并发追加。
         directions = [d.model_dump() for d in move.directions]
         if move.stage < 4 and not any(d.stage == 4 for d in move.directions):

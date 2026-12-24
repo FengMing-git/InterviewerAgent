@@ -9,14 +9,15 @@
 
 | 主题 | 权威文档 | 说明 |
 | --- | --- | --- |
-| 需求与可测验收条件 | [`docs/spec/requirements.md`](docs/spec/requirements.md)（源：[`requirements.yaml`](docs/spec/requirements.yaml)） | 42 条需求：来源、状态、验收条件、测试引用、缺口/豁免 |
+| 需求与可测验收条件 | [`docs/spec/requirements.md`](docs/spec/requirements.md)（源：[`requirements.yaml`](docs/spec/requirements.yaml)） | 43 条需求：来源、状态、验收条件、测试引用、缺口/豁免（含 P5 停止生成 REQ-043） |
 | 数据与 API 契约 | [`generated/api.md`](docs/spec/generated/api.md)、[`generated/data.md`](docs/spec/generated/data.md)、[`generated/errors-config.md`](docs/spec/generated/errors-config.md) | 由 OpenAPI/路由/ORM/Pydantic/config/errors 生成，带源码位置 |
-| 行为与状态机不变量 | [`docs/spec/behavior.md`](docs/spec/behavior.md) | 当前代码实际保证的 `INV-001`～`INV-016` 与已知缺口 |
+| 行为与状态机不变量 | [`docs/spec/behavior.md`](docs/spec/behavior.md) | 当前代码实际保证的 `INV-001`～`INV-022` 与已知缺口（含 P5 额度/排队/清理/限流/停止生成） |
 | 测试覆盖与需求追溯 | [`docs/spec/traceability.md`](docs/spec/traceability.md)、[`generated/tests.md`](docs/spec/generated/tests.md) | 需求→测试映射；测试清单由 `pytest --collect-only` 生成 |
-| 决策与正式豁免 | [`docs/spec/decisions.md`](docs/spec/decisions.md) | `DEC-001`～`DEC-014` 与 `EXEMPT-001`～`EXEMPT-002`；所有冲突/偏好已拍板 |
+| 决策与正式豁免 | [`docs/spec/decisions.md`](docs/spec/decisions.md) | `DEC-001`～`DEC-017`（DEC-012 为 P4 历史范围，DEC-015 起为 P5 实施）与 `EXEMPT-001`～`EXEMPT-002` |
 | 重构前漂移审计 | [`docs/spec/audit/drift-audit.md`](docs/spec/audit/drift-audit.md) | 30 项带文件/行号差异；基线快照 [`Plan.pre-migration.md`](docs/spec/audit/Plan.pre-migration.md) 与 `audit/pre-migration/` |
 | 负向验证记录 | [`docs/spec/audit/negative-validation.md`](docs/spec/audit/negative-validation.md) | 故意改坏错误码/Pydantic 字段后 `spec_check.py` 失败的实际输出 |
 | 文档体系原型对比 | [`docs/spec/experiments/prototype-comparison.md`](docs/spec/experiments/prototype-comparison.md) | P1/P2/P3 同场景实测与推荐依据 |
+| P5 关键方案实验 | [`docs/spec/experiments/p5-experiments.md`](docs/spec/experiments/p5-experiments.md) | 额度/排队并发、停止生成、限流算法、清理调度对照实验与真实观测 |
 
 ## 2. 可重复命令（仓库根目录）
 
@@ -25,7 +26,10 @@ uv run python backend/scripts/spec_gen.py          # 从代码/测试/需求登�
 uv run python backend/scripts/spec_check.py        # 防漂移校验，退出码 0/1
 uv run python backend/scripts/spec_audit.py        # 重构前漂移审计（默认读取基线快照）
 uv run python backend/scripts/spec_prototype_bench.py  # 复现原型实验
-uv run pytest -q -k "not ping"                     # 后端离线回归（当前 190 passed, 1 deselected）
+uv run pytest -q -k "not ping"                     # 后端离线回归（当前 216 passed, 1 deselected）
+uv run pytest backend/tests/live_p5.py -s          # P5 真实 LLM 在线验证（独立手工执行）
+uv run --with playwright python backend/tests/e2e_p5_browser.py  # P5 Chrome 浏览器验收
+uv run python backend/scripts/p5_experiments.py    # P5 并发/限流/清理/停止实验
 ```
 
 ## 3. 变更工作流（摘要）
@@ -46,8 +50,8 @@ uv run pytest -q -k "not ping"                     # 后端离线回归（当前
 | §5 数据契约 | D1～D5 / 报告字段 | [generated/data.md](docs/spec/generated/data.md)（Pydantic 模型）+ `behavior.md` 报告不变量 |
 | §6 核心流程 | 准备/核验/面试/报告/LLM/启动 | [behavior.md](docs/spec/behavior.md) + [详细设计说明书](docs/详细设计说明书.docx)；差异与缺口见审计/决策 |
 | §7 API | 路由、SSE、错误码 | [generated/api.md](docs/spec/generated/api.md) + [generated/errors-config.md](docs/spec/generated/errors-config.md) + [behavior.md](docs/spec/behavior.md) SSE 不变量 |
-| §8 前端 | 页面与前端工具 | 实际 `frontend/src/app/`（8 个页面，无 `/settings`）+ [behavior.md](docs/spec/behavior.md)；差异见审计 |
+| §8 前端 | 页面与前端工具 | 实际 `frontend/src/app/`（9 个页面，P5 新增 `/settings`）+ [behavior.md](docs/spec/behavior.md)；历史差异见审计 |
 | §9 配置 | .env 与常量 | [generated/errors-config.md](docs/spec/generated/errors-config.md) |
 | §10 测试 | 测试文件清单 | [generated/tests.md](docs/spec/generated/tests.md) + [traceability.md](docs/spec/traceability.md) |
-| §11 里程碑 | P0～P5 | [requirements.yaml](docs/spec/requirements.yaml) 的 status + [decisions.md](docs/spec/decisions.md)（P5 后续迭代项已登记） |
+| §11 里程碑 | P0～P5 | [requirements.yaml](docs/spec/requirements.yaml) 的 status + [decisions.md](docs/spec/decisions.md)（P5 按 DEC-015 实现，DEC-016 待确认默认口径） |
 | §12 暂不实现 | 可选项 / 后续 | [requirements.yaml](docs/spec/requirements.yaml) `REQ-041` + [decisions.md](docs/spec/decisions.md) |

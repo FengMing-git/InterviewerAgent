@@ -4,7 +4,7 @@
 >
 > 软件工程课程实践大作业 · 三人小组
 
-当前进度：P4 报告。面试自然收尾或提前结束后，自动进入 `/report?id=…` 查看五维评分、引文和改进计划，可下载 Markdown 或打印为 PDF。首页可重开报告或进入 `/replay?id=…` 回放对话与证据。报告生成失败可重试；材料不足时保留记录，不计算总分。实施计划见 `Plan.md`。
+当前进度：P5 完整版本（可进入闭测）。在 P4 报告/回放基础上，P5 已实现：`/settings` 自定义模型配置（AES-256-GCM 加密、HTTPS 校验、不回显 Key）、每日 4 场免费额度（自定义模型不占额度，超限 42902）、全系统 10 个活动会话上限与排队（前端自动轮询恢复）、简历原件 30 天自动清理（保留对话/画像/报告）、应用层滑动窗口限流（42901 与 42902 区分）、停止生成控制（`POST /interviews/{id}/stop`，旧任务结果作废、可立即重试）。隐私告知已补齐 30 天清理与扫描件云端 OCR 披露，AI 生成标识覆盖面试/报告/回放/Markdown。实施与默认产品口径见 `Plan.md` 与 `docs/spec/decisions.md`（DEC-015～017）。
 
 ## 本地启动
 
@@ -50,11 +50,15 @@ cd frontend && npm run build
 
 ```bash
 uv run pytest            # 全量（含真实调 LLM 的连通性测试）
-uv run pytest -k "not ping"   # 跳过在线 LLM 调用
+uv run pytest -q -k "not ping"   # 跳过在线 LLM ping，离线回归（当前 216 passed, 1 deselected）
 uv run pytest backend/tests/live_report.py -s  # 另行验证报告质量（合成数据，真实调用 LLM）
+uv run pytest backend/tests/live_p5.py -s      # P5 真实 LLM：自定义配置生效/停止生成/报告
+uv run --with playwright python backend/tests/e2e_p5_browser.py  # P5 Chrome 真实浏览器验收
+uv run python backend/scripts/p5_experiments.py  # P5 并发/限流/清理/停止实验（隔离库，结束删除）
+uv run python backend/scripts/spec_gen.py && uv run python backend/scripts/spec_check.py
 ```
 
-数据库测试需要 MySQL 可连；连不上时相关用例自动 skip（不 fail）。
+数据库测试需要 MySQL 可连；连不上时相关用例自动 skip（不 fail）。P5 新增 `interviews.generation_id` 列，应用启动时自动幂等补列（数据库账号需 `ALTER` 权限或管理员按部署文档预先升级）。
 
 ## 接口说明
 

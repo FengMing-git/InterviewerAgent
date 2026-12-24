@@ -15,6 +15,7 @@ const TASK_STATUS: Record<TaskStatus, { label: string; variant: BadgeVariant }> 
   done: { label: "已完成", variant: "success" },
   partial: { label: "部分完成", variant: "warning" },
   failed: { label: "失败", variant: "destructive" },
+  needs_repos: { label: "待补充仓库", variant: "warning" },
 };
 
 const INTERVIEW_STATUS: Record<InterviewStatus, { label: string; variant: BadgeVariant }> = {

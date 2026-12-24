@@ -15,7 +15,13 @@ from langchain_core.messages import AIMessage
 
 from app.core.errors import AppError
 from app.models.orm import Interview, User
-from app.services.project_analysis import analyze_repo, run_analysis
+from app.services.project_analysis import (
+    RepoAnalysis,
+    analyze_repo,
+    match_profile_to_repos,
+    run_analysis,
+)
+from app.models.schemas import ProjectReport, RepoMeta
 
 REPO_URL = "https://github.com/octocat/Hello-World"
 BLOB = f"{REPO_URL}/blob/main/"
@@ -227,3 +233,119 @@ def test_run_analysis_all_fail(db, monkeypatch):
     assert interview.analysis_status == "failed"
     assert interview.project_reports is None
     assert interview.warnings and interview.warnings[0]["code"] == 42201
+
+
+# --------------------------------------------------------------------------- #
+# 并发分析 / 主页→项目匹配 / 并发写 warning 与 token
+# --------------------------------------------------------------------------- #
+def test_run_analysis_analyzes_repos_concurrently(db, monkeypatch):
+    import threading
+
+    interview_id = _setup_interview(
+        db, [REPO_URL, "https://github.com/octocat/Spoon-Knife"]
+    )
+    barrier = threading.Barrier(2, timeout=5)
+    calls: list[str] = []
+
+    class DummyClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return None
+
+    def fake_analyze(llm, client, repo_url, profile):
+        calls.append(repo_url)
+        barrier.wait()  # 若串行执行会超时失败
+        return RepoAnalysis(
+            report=ProjectReport(repo=RepoMeta(url=repo_url)),
+            input_tokens=10,
+            output_tokens=5,
+        )
+
+    monkeypatch.setattr("app.services.project_analysis.get_llm", lambda *a, **k: object())
+    monkeypatch.setattr("app.services.project_analysis.default_client", lambda: DummyClient())
+    monkeypatch.setattr("app.services.project_analysis.analyze_repo", fake_analyze)
+
+    run_analysis(interview_id)
+
+    db.expire_all()
+    interview = db.get(Interview, interview_id)
+    assert sorted(calls) == sorted([REPO_URL, "https://github.com/octocat/Spoon-Knife"])
+    assert interview.analysis_status == "done"
+    assert len(interview.project_reports) == 2
+    assert interview.token_usage == {"input": 20, "output": 10}
+
+
+def test_match_profile_to_repos_ranks_and_thresholds():
+    profile = {
+        "projects": [
+            {
+                "id": "P1", "name": "灵犀刷题", "tech_stack": ["vue3", "typescript", "express", "mysql"],
+                "description": "LLM 面试问答、思维导图、Markdown 编辑器 AI 刷题平台",
+            },
+            {
+                "id": "P2", "name": "后台管理系统", "tech_stack": ["element-plus", "echarts"],
+                "description": "公司后台管理系统页面开发",
+            },
+        ]
+    }
+    repos = [
+        {
+            "url": "https://github.com/LiXin1229/cogni-prep",
+            "name": "cogni-prep", "language": "HTML",
+            "description": "Vue3+typescript项目，面向求职面试的 AI 刷题网站，包含思维导图、markdown 笔记",
+        },
+        {
+            "url": "https://github.com/LiXin1229/easy-chat",
+            "name": "easy-chat", "language": "Vue",
+            "description": "实时通信 electron 应用，上传下载图片视频文件",
+        },
+        {
+            "url": "https://github.com/LiXin1229/empty",
+            "name": "empty", "language": None, "description": None,
+        },
+    ]
+    candidates = match_profile_to_repos(profile, repos)
+    assert candidates[0]["url"].endswith("/cogni-prep")
+    assert candidates[0]["project_id"] == "P1"
+    assert candidates[0]["score"] >= 0.10
+    # 无文本匹配的仓库不给项目归属，避免低分误配
+    empty = next(c for c in candidates if c["url"].endswith("/empty"))
+    assert empty["project_id"] is None
+
+
+def test_concurrent_warnings_and_token_usage_no_loss(db):
+    import threading
+
+    from app.services.tasks import add_warning, merge_token_usage, task_session
+
+    interview_id = _setup_interview(db, [REPO_URL])
+    errors: list[Exception] = []
+
+    def write_warning(index: int):
+        try:
+            with task_session() as session:
+                add_warning(session, interview_id, "analysis", f"warn-{index}")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    def write_usage(_index: int):
+        try:
+            merge_token_usage(interview_id, 10, 5)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=write_warning, args=(i,)) for i in range(6)]
+    threads += [threading.Thread(target=write_usage, args=(i,)) for i in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert not errors
+    db.expire_all()
+    interview = db.get(Interview, interview_id)
+    assert len(interview.warnings) == 6
+    assert len({w["message"] for w in interview.warnings}) == 6
+    assert interview.token_usage == {"input": 60, "output": 30}

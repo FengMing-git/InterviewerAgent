@@ -19,6 +19,7 @@
 | [audit/drift-audit.md](audit/drift-audit.md) | 审计结果 | 重构前 Plan/课程文档与代码的带文件/行号差异清单（30 项） | 由 `spec_audit.py` 对 `Plan.pre-migration.md` 基线生成 |
 | [audit/negative-validation.md](audit/negative-validation.md) | 验证记录 | 故意改坏错误码/Pydantic 字段后 `spec_check.py` 失败的实际输出与恢复复验 | 人工执行并记录 |
 | [experiments/prototype-comparison.md](experiments/prototype-comparison.md) | 实验记录 | P1/P2/P3 三种文档体系原型的同场景实测对比 | 由 `spec_prototype_bench.py` 生成 |
+| [experiments/repo-source-experiments.md](experiments/repo-source-experiments.md) | 实验记录 | 简历仓库来源：抽取保真/正则/并发耗时/竞态/主页匹配误配实验（REQ-044、DEC-018） | 由 `repo_source_experiments.py` 复现 |
 | [Plan.md](../../Plan.md) | 索引入口 | 旧章节迁移表 + 新体系入口（不再承载事实正文与旧标题锚点） | 人工维护 |
 | `audit/pre-migration/` | 审计基线 | 重构前 SRS/概要设计/详细设计/测试计划/部署文档快照 | 只读，供 `spec_audit.py` 复现 |
 
@@ -86,4 +87,4 @@ uv run pytest -q -k "not ping"
 - `deferred`：明确延期/暂不实现（含 P5 后续迭代项）；
 - `exempt`：主体已实现，但指定指标按 `EXEMPT-*` 正式豁免硬验收。
 
-当前基线（2026-12-16，见 `requirements.yaml`）：42 条需求；`implemented`/`partial`/`deferred`/`manual`/`exempt` 分布见 `traceability.md`。已按 DEC-012 将免费额度 `REQ-004`、30 天清理 `REQ-029`、10 会话排队 `REQ-030` 标为 `deferred`（P5 后续迭代，不纳入本期验收）；自定义模型写入/设置页计入 `REQ-003 partial`，应用层限流计入 `REQ-031 partial`；`REQ-038`/`REQ-039` 为 `exempt`（EXEMPT-002/001）。
+当前基线（2026-12-23，见 `requirements.yaml`）：44 条需求（新增 REQ-044 简历仓库来源与准备阶段并发，见 DEC-018）；P5 六项功能已按 DEC-015 实现（`REQ-003`/`REQ-004`/`REQ-029`/`REQ-030`/`REQ-031`/`REQ-043`），`REQ-033`/`REQ-034`/`REQ-035` 补齐；`REQ-038`/`REQ-039` 仍为 `exempt`（EXEMPT-002/001），`REQ-041` 保留暂不实现项（TTS/ASR 等），`REQ-040` 为人工部署验证。P5 默认产品口径与实验结论见 `decisions.md` DEC-016/017 与 [experiments/p5-experiments.md](experiments/p5-experiments.md)。
