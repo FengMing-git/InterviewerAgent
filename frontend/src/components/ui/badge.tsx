@@ -4,17 +4,17 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 const badgeVariants = cva(
-  "inline-flex items-center justify-center rounded-md border border-transparent px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap shrink-0 gap-1 [&>svg]:size-3 [&>svg]:pointer-events-none transition-[color,background-color,border-color,box-shadow] overflow-hidden",
+  "inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-md border border-transparent px-2 py-0.5 text-[11px] leading-[1.6] font-semibold whitespace-nowrap transition-[color,background-color,border-color] [&>svg]:pointer-events-none [&>svg]:size-3",
   {
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground",
-        secondary: "bg-secondary text-secondary-foreground",
-        destructive: "bg-destructive/10 text-destructive border-destructive/20",
-        outline: "text-foreground border-border",
-        success: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20 dark:text-emerald-400",
-        warning: "bg-amber-500/10 text-amber-600 border-amber-500/20 dark:text-amber-400",
-        info: "bg-sky-500/10 text-sky-600 border-sky-500/20 dark:text-sky-400",
+        secondary: "border-[#dfe8f2] bg-[#eff3f8] text-[#425c78]",
+        destructive: "border-[#efcdd0] bg-[#fff1f2] text-[#ae343c]",
+        outline: "border-[#d8e2ed] bg-card text-[#4c647f]",
+        success: "border-[#c3e4d9] bg-[#edf9f5] text-[#187067]",
+        warning: "border-[#efd8b2] bg-[#fff7e8] text-[#8a5a18]",
+        info: "border-[#cadff7] bg-[#edf5ff] text-[#1c5eb5]",
         muted: "bg-muted text-muted-foreground",
       },
     },

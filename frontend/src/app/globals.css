@@ -44,98 +44,259 @@
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: calc(var(--radius) * 1.35);
+  --radius-2xl: calc(var(--radius) * 1.75);
+  --radius-3xl: calc(var(--radius) * 2.1);
+  --radius-4xl: calc(var(--radius) * 2.5);
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  color-scheme: light;
+  --background: #f4f7fb;
+  --foreground: #17273b;
+  --card: #ffffff;
+  --card-foreground: #17273b;
+  --popover: #ffffff;
+  --popover-foreground: #17273b;
+  --primary: #1c65d8;
+  --primary-foreground: #ffffff;
+  --secondary: #edf2f8;
+  --secondary-foreground: #29425f;
+  --muted: #eef3f8;
+  --muted-foreground: #61738a;
+  --accent: #eaf2ff;
+  --accent-foreground: #1c5bb3;
+  --destructive: #b83b43;
+  --border: #dfe7f0;
+  --input: #cbd7e4;
+  --ring: #4f8fe9;
+  --chart-1: #246fd5;
+  --chart-2: #14887f;
+  --chart-3: #c78428;
+  --chart-4: #7460ba;
+  --chart-5: #9c637f;
+  --radius: 0.75rem;
+  --sidebar: #102846;
+  --sidebar-foreground: #d7e5f5;
+  --sidebar-primary: #2e7fe8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #254871;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #2b4769;
+  --sidebar-ring: #6aa5ef;
+  --shadow-card: 0 3px 14px rgba(24, 52, 82, 0.045);
+  --shadow-float: 0 18px 55px rgba(17, 38, 66, 0.18);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
-  }
-  body {
-    @apply bg-background text-foreground;
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--ring) 55%, transparent);
   }
   html {
     @apply font-sans;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  ::selection {
+    background: #cfe2ff;
+    color: #12345e;
+  }
+  code,
+  pre,
+  kbd {
+    font-family: var(--font-mono);
   }
 }
 
+@layer components {
+  .eyebrow {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+  .panel {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--card);
+    box-shadow: var(--shadow-card);
+  }
+  .panel-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .panel-title {
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.45;
+    letter-spacing: -0.01em;
+    color: var(--foreground);
+  }
+  .panel-desc {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.65;
+    color: var(--muted-foreground);
+  }
+  .field-label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #4f647d;
+  }
+  .soft-note {
+    border: 1px solid #d7e5f5;
+    border-radius: 10px;
+    background: #f3f8ff;
+    color: #355878;
+  }
+  .warn-note {
+    border: 1px solid #f1ddbd;
+    border-radius: 10px;
+    background: #fff8ed;
+    color: #7d5520;
+  }
+  .success-note {
+    border: 1px solid #c9e8de;
+    border-radius: 10px;
+    background: #effaf6;
+    color: #1e6a61;
+  }
+  .evidence-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid #b8d8e8;
+    border-radius: 5px;
+    background: #f0f8fc;
+    padding: 2px 6px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.45;
+    color: #19688d;
+    white-space: nowrap;
+  }
+  .evidence-chip-verification {
+    border-color: #ecd6ac;
+    background: #fff8eb;
+    color: #8f5d18;
+  }
+  .evidence-chip-answer {
+    border-color: #bfe1d7;
+    background: #edf9f5;
+    color: #176c63;
+  }
+  .reference-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid #d6e3f1;
+    border-radius: 5px;
+    background: #f2f7fc;
+    padding: 2px 7px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #345e8c;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+  .reference-chip:hover {
+    border-color: #9ebfe6;
+    background: #e8f1fc;
+    color: #1b5aa8;
+  }
+  .skeleton {
+    border-radius: 10px;
+    background: linear-gradient(90deg, #edf2f7 20%, #f6f9fc 40%, #edf2f7 60%);
+    background-size: 220% 100%;
+    animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes skeleton-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@keyframes caret-blink {
+  0%, 45% { opacity: 1; }
+  50%, 100% { opacity: 0.2; }
+}
+
+.stream-caret {
+  display: inline-block;
+  width: 6px;
+  height: 1.05em;
+  margin-left: 2px;
+  border-radius: 2px;
+  background: var(--primary);
+  vertical-align: -0.15em;
+  animation: caret-blink 1s steps(1) infinite;
+}
+
+/*
+ * 报告打印：保留报告正文与来源，隐藏导航、操作按钮和装饰。
+ * 其它页面保持浏览器默认打印即可；面试报告是唯一需要高保真打印的页面。
+ */
 @media print {
-  @page { margin: 15mm; }
-  body:has(.report) { display: block; }
-  .report { print-color-adjust: exact; }
-  .report article { break-inside: avoid; }
-  .report h2, .report h3 { break-after: avoid; }
-  .report .text-muted-foreground { color: #475569; }
+  @page {
+    margin: 14mm;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+  }
+  body:has(.report) {
+    display: block;
+  }
+  .report {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .report article,
+  .report section {
+    break-inside: avoid;
+  }
+  .report h2,
+  .report h3 {
+    break-after: avoid;
+  }
+  .report .text-muted-foreground {
+    color: #475569 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
