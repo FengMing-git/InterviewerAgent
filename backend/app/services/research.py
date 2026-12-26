@@ -50,7 +50,13 @@ from app.core.errors import AppError
 from app.core.logger import get_logger
 from app.models.orm import Interview
 from app.models.schemas import VerificationItem
-from app.services.tasks import add_warning, load_user, merge_token_usage, task_session
+from app.services.tasks import (
+    add_warning,
+    clear_failure_warnings,
+    load_user,
+    merge_token_usage,
+    task_session,
+)
 
 log = get_logger(__name__)
 
@@ -436,15 +442,19 @@ def _finalize(
         interview.research_status = new_status
         db.commit()
 
+    failed = new_status == "failed"
+    if not failed:
+        # 重试成功后清掉本任务此前的失败提示；partial 提示由下方新增并保留。
+        clear_failure_warnings(interview_id, "research")
     with task_session() as db:
         if outcome == "timeout":
-            add_warning(db, interview_id, "research", "联网核验超时，已保留部分核验条目")
+            add_warning(db, interview_id, "research", "联网核验超时，已保留部分核验条目", failure=failed)
         elif outcome in ("aborted", "recursion"):
-            add_warning(db, interview_id, "research", "联网核验达到调用上限，已保留部分核验条目")
+            add_warning(db, interview_id, "research", "联网核验达到调用上限，已保留部分核验条目", failure=failed)
         elif outcome == "error":
-            add_warning(db, interview_id, "research", error_msg or "联网核验执行失败，可重试")
+            add_warning(db, interview_id, "research", error_msg or "联网核验执行失败，可重试", failure=failed)
         elif new_status == "failed":
-            add_warning(db, interview_id, "research", "未能生成任何核验条目，可点击重试重新执行")
+            add_warning(db, interview_id, "research", "未能生成任何核验条目，可点击重试重新执行", failure=True)
 
     merge_token_usage(interview_id, counter.input_tokens, counter.output_tokens)
     log.info(

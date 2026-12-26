@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
@@ -18,7 +19,7 @@ from app.models.schemas import (
 )
 from app.services.interview_engine import messages_query
 from app.services.state_machine import STAGE_NAMES
-from app.services.tasks import task_session
+from app.services.tasks import clear_failure_warnings, task_session
 
 log = get_logger(__name__)
 
@@ -169,6 +170,7 @@ def run_report(interview_id: int) -> None:
 
     counter = TokenCounter()
     report = None
+    failure_code: int | None = None
     try:
         with task_session() as db:
             user = db.get(User, interview.user_id)
@@ -178,8 +180,10 @@ def run_report(interview_id: int) -> None:
         report, warnings = generate_report(interview, messages, user, counter)
     except Exception as exc:
         log.warning("报告生成失败：interview_id=%s type=%s", interview_id, type(exc).__name__)
+        failure_code = exc.code if isinstance(exc, AppError) else None
         warnings = [exc.message if isinstance(exc, AppError) else "报告生成失败，请稍后重试。"]
 
+    succeeded = report is not None
     with task_session() as db:
         row = db.scalar(statement)
         if not row or row.report_status != "running":
@@ -191,10 +195,23 @@ def run_report(interview_id: int) -> None:
         else:
             row.report_status = "failed"
         if warnings:
-            row.warnings = (row.warnings or []) + [{"task": "report", "message": w} for w in warnings]
+            occurred_at = datetime.now().isoformat(timespec="seconds")
+            entries: list[dict] = []
+            for message in warnings:
+                entry: dict = {"task": "report", "message": message}
+                if not succeeded:
+                    # 失败才进入 latest_failure；成功生成的引文微调提示保持普通 warning。
+                    entry["kind"] = "failure"
+                    entry["occurred_at"] = occurred_at
+                    if failure_code is not None:
+                        entry["code"] = failure_code
+                entries.append(entry)
+            row.warnings = (row.warnings or []) + entries
         usage = row.token_usage or {}
         row.token_usage = {
             "input": usage.get("input", 0) + counter.input_tokens,
             "output": usage.get("output", 0) + counter.output_tokens,
         }
         db.commit()
+    if succeeded:
+        clear_failure_warnings(interview_id, "report")

@@ -164,12 +164,53 @@ export interface WarningItem {
   repo?: string;
 }
 
+export interface TaskFailure {
+  /** 失败任务：parse / analysis / research / init / report */
+  task: string;
+  code: number | null;
+  message: string;
+  /** 失败记录时间；旧数据可能为空 */
+  occurred_at: string | null;
+}
+
+export interface StageProgress {
+  stage: number;
+  pending: number;
+  active: number;
+  done: number;
+}
+
+export interface InterviewProgress {
+  active_direction_id: string | null;
+  stages: StageProgress[];
+}
+
+/** GET /interviews/overview：本人训练档案聚合统计（实时计算，不落库） */
+export interface InterviewOverview {
+  total_count: number;
+  completed_count: number;
+  scored_count: number;
+  average_score: number | null;
+  recent_count: number;
+  recent_scored_count: number;
+  recent_average_score: number | null;
+  previous_scored_count: number;
+  previous_average_score: number | null;
+  recent_score_change: number | null;
+  total_answers: number;
+  total_duration_s: number;
+  window_days: number;
+}
+
 export interface InterviewSummary {
   id: number;
   status: InterviewStatus;
   stage: number;
   position?: string | null;
   total_score?: number | null;
+  report_status?: string | null;
+  answer_count: number;
+  duration_s: number | null;
   created_at: string;
 }
 
@@ -194,6 +235,8 @@ export interface InterviewDetail {
   config: InterviewConfig | null;
   queue_position: number | null;
   warnings: WarningItem[] | null;
+  latest_failure: TaskFailure | null;
+  progress: InterviewProgress | null;
   total_score?: number | null;
   created_at: string;
   started_at: string | null;

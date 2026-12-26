@@ -3,7 +3,7 @@
 > 本文件由 `backend/scripts/spec_gen.py` 从代码事实自动生成，请勿手工修改；修改事实源后运行 `uv run python backend/scripts/spec_gen.py` 重新生成。
 
 - 生成来源：`uv run pytest --collect-only -q`（当前自动收集范围，`pyproject.toml` 的 `testpaths = ["backend/tests"]`）
-- 自动收集用例总数：245
+- 自动收集用例总数：252
 
 ## 按文件统计
 
@@ -14,6 +14,7 @@
 | `backend/tests/test_hallucination.py` | 20 |
 | `backend/tests/test_health.py` | 2 |
 | `backend/tests/test_idempotency.py` | 3 |
+| `backend/tests/test_interview_insights.py` | 7 |
 | `backend/tests/test_interviewer_init.py` | 9 |
 | `backend/tests/test_interviews_api.py` | 17 |
 | `backend/tests/test_llm_connectivity.py` | 2 |
@@ -83,6 +84,16 @@
 - `test_answer_verification_is_saved_with_question`
 - `test_failure_releases_lock_and_reuses_pending_answer`
 - `test_five_stages_and_idempotent_replay`
+
+### `backend/tests/test_interview_insights.py`
+
+- `test_build_overview_windows_and_rounding`
+- `test_detail_latest_failure_prefers_marked_failure_and_clears`
+- `test_detail_progress_from_directions`
+- `test_failure_warning_metadata_and_cleanup`
+- `test_latest_failure_legacy_warning_and_fallback`
+- `test_list_summary_stats_and_overview`
+- `test_messages_optional_filters`
 
 ### `backend/tests/test_interviewer_init.py`
 

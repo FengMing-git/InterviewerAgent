@@ -2,9 +2,9 @@
 
 > 本文件由 `backend/scripts/spec_gen.py` 从 `docs/spec/requirements.yaml` 与 `pytest --collect-only` 结果生成；请勿手工修改。
 
-- 需求总数：44
-- 状态统计：暂不实现 `deferred` = 1；已实现（指标正式豁免） `exempt` = 2；已实现 `implemented` = 40；人工/部署验证 `manual` = 1
-- 自动收集测试节点：245（来源：[generated/tests.md](generated/tests.md)；手工/在线文件：['backend/tests/live_p5.py', 'backend/tests/live_report.py']）
+- 需求总数：45
+- 状态统计：暂不实现 `deferred` = 1；已实现（指标正式豁免） `exempt` = 2；已实现 `implemented` = 41；人工/部署验证 `manual` = 1
+- 自动收集测试节点：252（来源：[generated/tests.md](generated/tests.md)；手工/在线文件：['backend/tests/live_p5.py', 'backend/tests/live_report.py']）
 
 ## 覆盖矩阵
 
@@ -54,6 +54,7 @@
 | [REQ-042](requirements.md#req-042) | 健康检查与配置外置 | `implemented` | 2/2 | 1 | 1 |
 | [REQ-043](requirements.md#req-043) | 停止生成控制 | `implemented` | 3/3 | 2 | 1 |
 | [REQ-044](requirements.md#req-044) | 简历仓库来源与准备阶段并发（地址抽取/并发分析/needs_repos/主页候选） | `implemented` | 16/16 | 1 | 0 |
+| [REQ-045](requirements.md#req-045) | 前端改版配套读侧增量（失败原因/进度/概览/消息筛选） | `implemented` | 7/7 | 0 | 1 |
 
 ## 需求明细与验证映射
 
@@ -534,3 +535,16 @@
   - `backend/tests/test_interviews_api.py::test_create_homepage_more_than_three_matched_requires_user_matching` ✅ 已收集
   - `backend/tests/test_interviews_api.py::test_update_repos_validation_and_state_rules` ✅ 已收集
 - 人工/在线验证：backend/scripts/repo_source_experiments.py（离线抽取/正则；--live-match 真实 GitHub 主页匹配）
+
+### REQ-045 前端改版配套读侧增量（失败原因/进度/概览/消息筛选）
+
+- 状态：`implemented`（已实现）
+- 自动化验证节点：
+  - `backend/tests/test_interview_insights.py::test_detail_latest_failure_prefers_marked_failure_and_clears` ✅ 已收集
+  - `backend/tests/test_interview_insights.py::test_failure_warning_metadata_and_cleanup` ✅ 已收集
+  - `backend/tests/test_interview_insights.py::test_latest_failure_legacy_warning_and_fallback` ✅ 已收集
+  - `backend/tests/test_interview_insights.py::test_detail_progress_from_directions` ✅ 已收集
+  - `backend/tests/test_interview_insights.py::test_list_summary_stats_and_overview` ✅ 已收集
+  - `backend/tests/test_interview_insights.py::test_build_overview_windows_and_rounding` ✅ 已收集
+  - `backend/tests/test_interview_insights.py::test_messages_optional_filters` ✅ 已收集
+- 缺口：前端目前仅同步类型定义，尚未在界面接入 latest_failure/progress/overview 与消息筛选（保持本期仅后端增量范围）。
