@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Request, UploadFile
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import (
@@ -28,11 +28,12 @@ from app.core.deps import get_current_user, get_owned_interview
 from app.core.errors import PARAM_INVALID, RESUME_FORMAT_UNSUPPORTED, RESUME_TOO_LARGE, STATE_INVALID, AppError
 from app.core.logger import get_logger
 from app.core.rate_limit import enforce
-from app.models.orm import Interview, User
+from app.models.orm import Interview, Message, User
 from app.models.schemas import (
     InterviewConfig,
     InterviewCreated,
     InterviewDetail,
+    InterviewOverview,
     InterviewSummary,
     Persona,
     ProfileConfirmRequest,
@@ -47,6 +48,12 @@ from app.models.schemas import (
 )
 from app.services import storage
 from app.services.interview_engine import lock_interview, require_idle
+from app.services.interview_views import (
+    build_overview,
+    build_progress,
+    interview_duration,
+    latest_task_failure,
+)
 from app.services.quota import queued_position
 from app.services.tasks import retry_task, run_confirmation_tasks, run_preparation_tasks
 
@@ -215,7 +222,19 @@ def list_interviews(
         .where(Interview.user_id == user.id)
         .order_by(Interview.created_at.desc(), Interview.id.desc())
     ).all()
-    return [_summary(iv) for iv in interviews]
+    counts = _candidate_answer_counts(db, user.id)
+    return [_summary(iv, counts.get(iv.id, 0)) for iv in interviews]
+
+
+@router.get("/overview", response_model=InterviewOverview)
+def get_interview_overview(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> InterviewOverview:
+    """本人训练档案概览（实时聚合，不落库；未评分/样本不足时不补零）。"""
+    interviews = db.scalars(select(Interview).where(Interview.user_id == user.id)).all()
+    counts = _candidate_answer_counts(db, user.id)
+    return build_overview(list(interviews), counts)
 
 
 @router.get("/{interview_id}", response_model=InterviewDetail)
@@ -347,13 +366,27 @@ def _validate_repo_urls(repo_urls: list[str] | None, *, required: bool = True) -
     return urls
 
 
-def _summary(iv: Interview) -> InterviewSummary:
+def _candidate_answer_counts(db: Session, user_id: int) -> dict[int, int]:
+    """一次分组查询取本人各场面试的候选人作答数，避免列表 N+1。"""
+    rows = db.execute(
+        select(Message.interview_id, func.count(Message.id))
+        .join(Interview, Interview.id == Message.interview_id)
+        .where(Interview.user_id == user_id, Message.role == "candidate")
+        .group_by(Message.interview_id)
+    ).all()
+    return {int(interview_id): int(count) for interview_id, count in rows}
+
+
+def _summary(iv: Interview, answer_count: int = 0) -> InterviewSummary:
     return InterviewSummary(
         id=iv.id,
         status=iv.status,
         stage=iv.stage,
         position=(iv.config or {}).get("position"),
         total_score=float(iv.total_score) if iv.total_score is not None else None,
+        report_status=iv.report_status,
+        answer_count=answer_count,
+        duration_s=interview_duration(iv.started_at, iv.ended_at),
         created_at=iv.created_at,
     )
 
@@ -402,6 +435,8 @@ def _detail(iv: Interview, db: Session | None = None) -> InterviewDetail:
         config=InterviewConfig.model_validate(iv.config) if iv.config else None,
         queue_position=position,
         warnings=iv.warnings,
+        latest_failure=latest_task_failure(iv),
+        progress=build_progress(iv.directions),
         total_score=float(iv.total_score) if iv.total_score is not None else None,
         created_at=iv.created_at,
         started_at=iv.started_at,

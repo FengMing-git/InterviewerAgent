@@ -6,7 +6,7 @@
  */
 
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -38,27 +38,35 @@ export function TagInput({
 
   return (
     <div className={cn("space-y-1.5", className)}>
-      <div className="flex min-h-8 flex-wrap items-center gap-1.5 rounded-lg border border-input bg-transparent px-1.5 py-1 dark:bg-input/30">
+      <div
+        className={cn(
+          "flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-lg border border-input bg-card px-2 py-1.5 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/20",
+          disabled && "border-border bg-[#f2f5f9]",
+        )}
+      >
         {value.map((tag) => (
-          <Badge key={tag} variant="secondary" className="pr-1">
-            {tag}
+          <span
+            key={tag}
+            className="inline-flex max-w-full items-center gap-1 rounded-md border border-[#dbe5f0] bg-[#eef3f9] py-0.5 pr-1 pl-2 text-xs font-medium text-[#36526f]"
+          >
+            <span className="truncate">{tag}</span>
             {!disabled && (
               <button
                 type="button"
                 aria-label={`删除 ${tag}`}
-                className="ml-0.5 rounded-sm px-0.5 text-muted-foreground hover:text-destructive"
+                className="grid size-4 shrink-0 place-items-center rounded text-[#70859c] transition-colors hover:bg-white/70 hover:text-destructive"
                 onClick={() => onChange(value.filter((t) => t !== tag))}
               >
-                ×
+                <X className="size-3" />
               </button>
             )}
-          </Badge>
+          </span>
         ))}
         <Input
           value={draft}
           disabled={disabled}
-          placeholder={value.length ? "" : (placeholder ?? "回车或逗号添加")}
-          className="h-6 min-w-24 flex-1 border-0 px-1.5 focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
+          placeholder={value.length ? "" : (placeholder ?? "输入后按回车或逗号添加")}
+          className="h-6 min-w-24 flex-1 border-0 bg-transparent px-1 py-0 shadow-none focus-visible:border-transparent focus-visible:ring-0 disabled:border-transparent disabled:bg-transparent"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === "," || e.key === "，") {

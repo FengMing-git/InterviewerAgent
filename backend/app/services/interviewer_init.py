@@ -37,7 +37,13 @@ from app.core.errors import AppError
 from app.core.logger import get_logger
 from app.models.orm import Interview
 from app.models.schemas import Persona, QuestionDirection
-from app.services.tasks import add_warning, load_user, merge_token_usage, task_session
+from app.services.tasks import (
+    add_warning,
+    clear_failure_warnings,
+    load_user,
+    merge_token_usage,
+    task_session,
+)
 
 log = get_logger(__name__)
 
@@ -133,6 +139,7 @@ def run_init(interview_id: int) -> None:
             interview.status = "ready"  # 核验不阻塞开始面试（Plan §6.1）
         db.commit()
 
+    clear_failure_warnings(interview_id, "init")
     with task_session() as db:
         for note in notes:
             add_warning(db, interview_id, "init", note)
@@ -252,7 +259,7 @@ def _fail_init(interview_id: int, message: str, code: int | None = None) -> None
         if interview is not None:
             interview.init_status = "failed"
             db.commit()
-        add_warning(db, interview_id, "init", message, code)
+        add_warning(db, interview_id, "init", message, code, failure=True)
 
 
 # --------------------------------------------------------------------------- #

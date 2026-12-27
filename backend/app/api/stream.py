@@ -219,7 +219,32 @@ def finish(
     return InterviewCreated(id=interview.id, status=interview.status)
 
 
+def _has_evidence(message: Message, key: str) -> bool:
+    """消息是否引用指定证据：提问依据或回答核实（V-xxx）均算命中。"""
+    if not key:
+        return False
+    if key in (message.evidence_ids or []):
+        return True
+    verify = message.verify_result
+    return isinstance(verify, dict) and verify.get("id") == key
+
+
 @router.get("/{interview_id}/messages", response_model=list[MessageOut])
-def messages(after_seq: int = Query(default=0, ge=0), interview: Interview = Depends(get_owned_interview),
-             db: Session = Depends(get_db)):
-    return db.scalars(messages_query(interview.id).where(Message.seq > after_seq)).all()
+def messages(
+    after_seq: int = Query(default=0, ge=0),
+    stage: int | None = Query(default=None, ge=1, le=5, description="可选：只返回指定面试阶段的消息"),
+    evidence_id: str | None = Query(
+        default=None, min_length=1, max_length=32,
+        description="可选：只返回引用该证据编号（F/C/V）的消息",
+    ),
+    interview: Interview = Depends(get_owned_interview),
+    db: Session = Depends(get_db),
+):
+    """按 seq 返回消息；after_seq / stage / evidence_id 为可选且同时生效（AND）。"""
+    rows = list(db.scalars(messages_query(interview.id).where(Message.seq > after_seq)))
+    if stage is not None:
+        rows = [message for message in rows if message.stage == stage]
+    if evidence_id is not None:
+        key = evidence_id.strip()
+        rows = [message for message in rows if _has_evidence(message, key)]
+    return rows

@@ -61,7 +61,13 @@ from app.core.errors import AppError
 from app.core.logger import get_logger
 from app.models.orm import Interview
 from app.models.schemas import Finding, KeyModule, ProjectReport, RepoMeta
-from app.services.tasks import add_warning, load_user, merge_token_usage, task_session
+from app.services.tasks import (
+    add_warning,
+    clear_failure_warnings,
+    load_user,
+    merge_token_usage,
+    task_session,
+)
 
 log = get_logger(__name__)
 
@@ -396,6 +402,7 @@ def _analyze_urls_and_store(interview_id: int, repo_urls: list[str], *, append: 
             interview.analysis_status = new_status
             db.commit()
 
+        clear_failure_warnings(interview_id, "analysis")
         merge_token_usage(interview_id, input_tokens, output_tokens)
         _relink_related_project_ids(interview_id)
         log.info(
@@ -414,6 +421,7 @@ def _analyze_urls_and_store(interview_id: int, repo_urls: list[str], *, append: 
             if interview is not None:
                 interview.analysis_status = "partial"
                 db.commit()
+        clear_failure_warnings(interview_id, "analysis")
         return
 
     _fail_analysis_for_interview(
@@ -463,7 +471,7 @@ def _fail_analysis(db, interview_id: int, message: str, code: int | None = None)
     if interview is not None:
         interview.analysis_status = "failed"
         db.commit()
-    add_warning(db, interview_id, "analysis", message, code)
+    add_warning(db, interview_id, "analysis", message, code, failure=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -516,6 +524,7 @@ def _save_needs_repos_state(
         interview.homepage_urls = homepage_urls or None
         interview.analysis_status = "needs_repos"
         db.commit()
+    clear_failure_warnings(interview_id, "analysis")
     for msg in [message, *(extra_warnings or [])]:
         with task_session() as db:
             add_warning(db, interview_id, "analysis", msg)
@@ -529,6 +538,7 @@ def _mark_needs_repos(interview_id: int, message: str) -> None:
         if interview.analysis_status != "needs_repos":
             interview.analysis_status = "needs_repos"
             db.commit()
+    clear_failure_warnings(interview_id, "analysis")
     with task_session() as db:
         add_warning(db, interview_id, "analysis", message)
 

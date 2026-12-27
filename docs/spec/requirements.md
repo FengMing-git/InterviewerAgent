@@ -2,7 +2,7 @@
 
 > 本文件由 `backend/scripts/spec_gen.py` 从手写源 `docs/spec/requirements.yaml` 渲染；请修改 YAML 后重新运行生成。
 
-- 版本：1.0（更新 2026-12-23）
+- 版本：1.0（更新 2026-12-26）
 - 基线：P5 六项功能 + 简历仓库来源（REQ-044）实现与离线回归完成；pytest 默认收集 245 项（-k 'not ping' 244 passed, 1 deselected），另有 live_p5.py 真实 LLM、e2e_p5_browser.py 与 repo_source_experiments.py 实验脚本
 - 来源归属：SRS 原文 `docs/需求规格说明书.docx`；需求探索 `docs/需求分析.md`；模块编号 `docs/模块划分报告.md`；架构/算法/测试/部署分别见 `docs/概要设计说明书.docx`、`docs/详细设计说明书.docx`、`docs/测试计划.docx`、`docs/部署文档.md`。
 - 状态图例：`已实现` / `部分实现/未验证` / `未实现` / `暂不实现` / `人工/部署验证`。
@@ -56,6 +56,7 @@
 | [REQ-042](#req-042-健康检查与配置外置) | 健康检查与配置外置 | 部署文档 §4/§6；概要设计 §3.2.6；Plan §7 | 必须 | 已实现 |
 | [REQ-043](#req-043-停止生成控制) | 停止生成控制 | DEC-012（P5 范围）；DEC-015；REQ-023/REQ-020/REQ-021 | 必须 | 已实现 |
 | [REQ-044](#req-044-简历仓库来源与准备阶段并发地址抽取并发分析needs_repos主页候选) | 简历仓库来源与准备阶段并发（地址抽取/并发分析/needs_repos/主页候选） | 负责人需求变更（仓库来源改为简历）；DEC-018 | 必须 | 已实现 |
+| [REQ-045](#req-045-前端改版配套读侧增量失败原因进度概览消息筛选) | 前端改版配套读侧增量（失败原因/进度/概览/消息筛选） | 前端设计方案确认（2026-12-26）；P1/P2 可选增强 | 可选 | 已实现 |
 
 ## REQ-001 用户注册、登录与个人资料
 
@@ -950,3 +951,26 @@
 - 人工/部署验证：backend/scripts/repo_source_experiments.py（离线抽取/正则；--live-match 真实 GitHub 主页匹配）
 
 **备注**：DEC-018：负责人 2026-12-23 确认主页匹配自动绑定、needs_repos 弹窗、候选 >3 由用户自己匹配项目；工程方案已落地。
+
+## REQ-045 前端改版配套读侧增量（失败原因/进度/概览/消息筛选）
+
+- **来源**：前端设计方案确认（2026-12-26）；P1/P2 可选增强
+- **优先级**：可选
+- **状态**：`implemented`（已实现）
+- **实现位置**：services/interview_views.py；services/tasks.py add_warning/clear_failure_warnings；api/interviews.py /overview、列表统计与 latest_failure/progress；api/stream.py messages stage/evidence_id；services/resume_parser、project_analysis、research、interviewer_init、report 失败标记与成功清理
+
+**验收条件（可测试）**
+
+- [ ] GET /interviews/{id} 新增 latest_failure（当前仍为 failed 的任务中最近一条失败说明，含 task/code/message/occurred_at）与 progress（由 D5 提问方向派生五阶段 pending/active/done 与 active_direction_id）；无失败任务或未生成方向时为空。
+- [ ] 任务失败写入 warnings 时标记 kind=failure 与 occurred_at（report 失败同样标记）；重试成功后清理该任务的失败提示，partial 等普通提示保留；旧数据无 kind 时按任务状态兼容识别。
+- [ ] GET /interviews 列表项新增 report_status、answer_count、duration_s；新增 GET /interviews/overview 实时聚合本人场次、评分均分/最近窗口变化、作答总数与累计时长（无样本时为空，不补零），不新增表或落库字段。
+- [ ] GET /interviews/{id}/messages 在保留 after_seq 默认行为的前提下支持可选 stage（1~5）与 evidence_id（F/C/V）筛选，参数同时生效；未传参数时响应与原有契约一致。
+
+**验证入口**
+
+- 自动化测试：`backend/tests/test_interview_insights.py::test_detail_latest_failure_prefers_marked_failure_and_clears`, `backend/tests/test_interview_insights.py::test_failure_warning_metadata_and_cleanup`, `backend/tests/test_interview_insights.py::test_latest_failure_legacy_warning_and_fallback`, `backend/tests/test_interview_insights.py::test_detail_progress_from_directions`, `backend/tests/test_interview_insights.py::test_list_summary_stats_and_overview`, `backend/tests/test_interview_insights.py::test_build_overview_windows_and_rounding`, `backend/tests/test_interview_insights.py::test_messages_optional_filters`
+- 人工/部署验证：无
+- 已知缺口：
+  - 前端目前仅同步类型定义，尚未在界面接入 latest_failure/progress/overview 与消息筛选（保持本期仅后端增量范围）。
+
+**备注**：全部为读侧派生或可选参数，默认响应兼容；不新增数据库表/列，不改状态机/额度/鉴权规则。

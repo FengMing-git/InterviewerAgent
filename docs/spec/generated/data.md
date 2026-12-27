@@ -3,7 +3,7 @@
 > 本文件由 `backend/scripts/spec_gen.py` 从代码事实自动生成，请勿手工修改；修改事实源后运行 `uv run python backend/scripts/spec_gen.py` 重新生成。
 
 - 来源：`backend/app/models/schemas.py`（Pydantic）与 `backend/app/models/orm.py`（SQLAlchemy）
-- Pydantic 模型数：42；ORM 表数：3
+- Pydantic 模型数：46；ORM 表数：3
 
 ## Pydantic 模型
 
@@ -278,9 +278,64 @@
 | `difficulty` | `Literal[1, 2, 3]` | 否 | `2` | — |  |
 | `position` | `str` | 否 | `"后端"` | MinLen(min_length=1), MaxLen(max_length=16) |  |
 
-### `InterviewCreated`
+### `TaskFailure`
 
 - 来源：`backend/app/models/schemas.py:366`
+- 说明：当前失败任务最近一条失败说明（从 warnings 与任务状态派生）。
+
+| 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
+| --- | --- | :-: | --- | --- | --- |
+| `task` | `str` | 是 | `必填` | — | 失败任务：parse / analysis / research / init / report |
+| `code` | `int \| None` | 否 | `null` | — |  |
+| `message` | `str` | 是 | `必填` | — |  |
+| `occurred_at` | `datetime.datetime \| None` | 否 | `null` | — | 失败记录时间；旧数据没有该字段时为空 |
+
+### `StageProgress`
+
+- 来源：`backend/app/models/schemas.py:377`
+- 说明：单个面试阶段的方向状态计数（由 D5 提问方向派生）。
+
+| 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
+| --- | --- | :-: | --- | --- | --- |
+| `stage` | `int` | 是 | `必填` | Ge(ge=1), Le(le=5) |  |
+| `pending` | `int` | 否 | `0` | Ge(ge=0) |  |
+| `active` | `int` | 否 | `0` | Ge(ge=0) |  |
+| `done` | `int` | 否 | `0` | Ge(ge=0) |  |
+
+### `InterviewProgress`
+
+- 来源：`backend/app/models/schemas.py:386`
+- 说明：准备 / 面试进度视图；尚未生成提问方向时接口返回 null。
+
+| 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
+| --- | --- | :-: | --- | --- | --- |
+| `active_direction_id` | `str \| None` | 否 | `null` | — |  |
+| `stages` | `list[app.models.schemas.StageProgress]` | 否 | `PydanticUndefined` | — |  |
+
+### `InterviewOverview`
+
+- 来源：`backend/app/models/schemas.py:393`
+- 说明：GET /interviews/overview：本人训练档案聚合统计（按需实时计算，不落库）。
+
+| 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
+| --- | --- | :-: | --- | --- | --- |
+| `total_count` | `int` | 是 | `必填` | Ge(ge=0) | 全部面试场次 |
+| `completed_count` | `int` | 是 | `必填` | Ge(ge=0) | 已结束（finished）场次 |
+| `scored_count` | `int` | 是 | `必填` | Ge(ge=0) | 已结束且已评分的场次 |
+| `average_score` | `float \| None` | 否 | `null` | — | 全部已评分场次均分 |
+| `recent_count` | `int` | 是 | `必填` | Ge(ge=0) | 最近 window_days 天内已结束场次 |
+| `recent_scored_count` | `int` | 是 | `必填` | Ge(ge=0) | 最近窗口内已评分场次 |
+| `recent_average_score` | `float \| None` | 否 | `null` | — | 最近窗口内均分 |
+| `previous_scored_count` | `int` | 是 | `必填` | Ge(ge=0) | 上一个等长窗口内已评分场次 |
+| `previous_average_score` | `float \| None` | 否 | `null` | — | 上一个等长窗口内均分 |
+| `recent_score_change` | `float \| None` | 否 | `null` | — | 最近窗口均分减上一窗口均分；任一侧无评分样本时为空 |
+| `total_answers` | `int` | 是 | `必填` | Ge(ge=0) | 本人全部候选人作答消息数 |
+| `total_duration_s` | `int` | 是 | `必填` | Ge(ge=0) | 已结束面试的累计时长（秒） |
+| `window_days` | `int` | 否 | `30` | Ge(ge=1) | 最近 / 上一统计窗口的天数 |
+
+### `InterviewCreated`
+
+- 来源：`backend/app/models/schemas.py:413`
 - 说明：POST /interviews 202 响应。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -290,7 +345,7 @@
 
 ### `InterviewSummary`
 
-- 来源：`backend/app/models/schemas.py:373`
+- 来源：`backend/app/models/schemas.py:420`
 - 说明：GET /interviews 列表项（首页历史面试）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -300,11 +355,14 @@
 | `stage` | `int` | 是 | `必填` | — |  |
 | `position` | `str \| None` | 否 | `null` | — |  |
 | `total_score` | `float \| None` | 否 | `null` | — |  |
+| `report_status` | `str \| None` | 否 | `null` | — | 评估报告任务状态 |
+| `answer_count` | `int` | 否 | `0` | Ge(ge=0) | 候选人的有效作答消息数 |
+| `duration_s` | `int \| None` | 否 | `null` | Ge(ge=0) | 面试时长（秒），未结束时为空 |
 | `created_at` | `datetime` | 是 | `必填` | — |  |
 
 ### `InterviewDetail`
 
-- 来源：`backend/app/models/schemas.py:386`
+- 来源：`backend/app/models/schemas.py:436`
 - 说明：GET /interviews/{id}：向导页轮询用（Plan §7）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -329,6 +387,8 @@
 | `config` | `app.models.schemas.InterviewConfig \| None` | 否 | `null` | — |  |
 | `queue_position` | `int \| None` | 否 | `null` | — |  |
 | `warnings` | `list[dict] \| None` | 否 | `null` | — |  |
+| `latest_failure` | `app.models.schemas.TaskFailure \| None` | 否 | `null` | — | 当前失败任务中最近的一条失败说明；无失败任务时为空 |
+| `progress` | `app.models.schemas.InterviewProgress \| None` | 否 | `null` | — | 由 D5 提问方向派生的阶段计数；未生成方向时为空 |
 | `total_score` | `float \| None` | 否 | `null` | — |  |
 | `created_at` | `datetime` | 是 | `必填` | — |  |
 | `started_at` | `datetime.datetime \| None` | 否 | `null` | — |  |
@@ -336,7 +396,7 @@
 
 ### `ProfileConfirmRequest`
 
-- 来源：`backend/app/models/schemas.py:417`
+- 来源：`backend/app/models/schemas.py:473`
 - 说明：PUT /interviews/{id}/profile：确认画像 + 面试配置（Plan §6.1 ②）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -346,7 +406,7 @@
 
 ### `RepoProjectMatch`
 
-- 来源：`backend/app/models/schemas.py:424`
+- 来源：`backend/app/models/schemas.py:480`
 - 说明：用户手动把候选仓库关联到画像项目（候选 >3 时的“自己匹配项目”）。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -356,7 +416,7 @@
 
 ### `RepoSelectionRequest`
 
-- 来源：`backend/app/models/schemas.py:433`
+- 来源：`backend/app/models/schemas.py:489`
 - 说明：PUT /interviews/{id}/repos：用户补填/选择仓库并重新触发项目分析。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -366,7 +426,7 @@
 
 ### `RetryAccepted`
 
-- 来源：`backend/app/models/schemas.py:443`
+- 来源：`backend/app/models/schemas.py:499`
 - 说明：POST /interviews/{id}/retry/{task} 202 响应。
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
@@ -377,7 +437,7 @@
 
 ### `AnswerRequest`
 
-- 来源：`backend/app/models/schemas.py:451`
+- 来源：`backend/app/models/schemas.py:507`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -387,7 +447,7 @@
 
 ### `AnswerVerification`
 
-- 来源：`backend/app/models/schemas.py:459`
+- 来源：`backend/app/models/schemas.py:515`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -398,7 +458,7 @@
 
 ### `MessageOut`
 
-- 来源：`backend/app/models/schemas.py:466`
+- 来源：`backend/app/models/schemas.py:522`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -420,7 +480,7 @@
 
 ### `ReportReferences`
 
-- 来源：`backend/app/models/schemas.py:489`
+- 来源：`backend/app/models/schemas.py:545`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -429,7 +489,7 @@
 
 ### `DimensionDraft`
 
-- 来源：`backend/app/models/schemas.py:496`
+- 来源：`backend/app/models/schemas.py:552`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -441,7 +501,7 @@
 
 ### `StagePerformance`
 
-- 来源：`backend/app/models/schemas.py:502`
+- 来源：`backend/app/models/schemas.py:558`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -450,7 +510,7 @@
 
 ### `ReportIssue`
 
-- 来源：`backend/app/models/schemas.py:507`
+- 来源：`backend/app/models/schemas.py:563`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -460,7 +520,7 @@
 
 ### `Improvement`
 
-- 来源：`backend/app/models/schemas.py:511`
+- 来源：`backend/app/models/schemas.py:567`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -470,7 +530,7 @@
 
 ### `ReportDraft`
 
-- 来源：`backend/app/models/schemas.py:517`
+- 来源：`backend/app/models/schemas.py:573`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -483,7 +543,7 @@
 
 ### `ReportDimension`
 
-- 来源：`backend/app/models/schemas.py:537`
+- 来源：`backend/app/models/schemas.py:593`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -497,7 +557,7 @@
 
 ### `MessageCitation`
 
-- 来源：`backend/app/models/schemas.py:542`
+- 来源：`backend/app/models/schemas.py:598`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -510,7 +570,7 @@
 
 ### `EvidenceCitation`
 
-- 来源：`backend/app/models/schemas.py:551`
+- 来源：`backend/app/models/schemas.py:607`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |
@@ -523,7 +583,7 @@
 
 ### `InterviewReport`
 
-- 来源：`backend/app/models/schemas.py:560`
+- 来源：`backend/app/models/schemas.py:616`
 
 | 字段 | 类型 | 必填 | 默认值 | 约束 | 说明 |
 | --- | --- | :-: | --- | --- | --- |

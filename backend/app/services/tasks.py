@@ -52,12 +52,18 @@ def add_warning(
     task: str,
     message: str,
     code: int | None = None,
+    *,
+    failure: bool = False,
     **extra: object,
 ) -> None:
     """并发安全地追加一条 warning（解析/分析两个线程可能同时写）。
 
     以 FOR UPDATE 独占该行读-改-写，避免丢更新；独立提交，即使调用方
     之后回滚也不会丢掉提示信息。
+
+    ``failure=True`` 用于任务失败（而非 partial 提示），额外记录
+    ``kind="failure"`` 与 ``occurred_at``，供 GET /interviews/{id} 派生
+    ``latest_failure``；任务重试成功后由 ``clear_failure_warnings`` 清理。
     """
     statement = select(Interview).where(Interview.id == interview_id).with_for_update()
     interview = db.execute(statement).scalar_one_or_none()
@@ -67,10 +73,37 @@ def add_warning(
     if code is not None:
         warning["code"] = code
     warning.update(extra)
+    if failure:
+        warning["kind"] = "failure"
+        warning["occurred_at"] = datetime.now().isoformat(timespec="seconds")
     warnings = list(interview.warnings or [])
     warnings.append(warning)
     interview.warnings = warnings
     db.commit()
+
+
+def clear_failure_warnings(interview_id: int, task: str) -> None:
+    """任务成功后清理该任务此前的失败提示（只删 kind=failure，不动 partial 等提示）。
+
+    独立事务 + FOR UPDATE，与 add_warning 的并发追加串行，避免丢失其它任务的提示。
+    """
+    with task_session() as db:
+        statement = select(Interview).where(Interview.id == interview_id).with_for_update()
+        interview = db.execute(statement).scalar_one_or_none()
+        if interview is None or not interview.warnings:
+            return
+        retained = [
+            item for item in interview.warnings
+            if not (
+                isinstance(item, dict)
+                and item.get("task") == task
+                and item.get("kind") == "failure"
+            )
+        ]
+        if len(retained) == len(interview.warnings):
+            return
+        interview.warnings = retained or None
+        db.commit()
 
 
 def merge_token_usage(interview_id: int, input_tokens: int, output_tokens: int) -> None:
@@ -170,7 +203,10 @@ def _fail_analysis_after_extract_error(
             interview.analysis_status = "failed"
             db.commit()
     with task_session() as db:
-        add_warning(db, interview_id, "analysis", f"简历文本抽取失败，未进行项目分析：{message}", code)
+        add_warning(
+            db, interview_id, "analysis", f"简历文本抽取失败，未进行项目分析：{message}", code,
+            failure=True,
+        )
 
 
 def run_confirmation_tasks(interview_id: int) -> None:
@@ -269,6 +305,7 @@ def reset_zombie_tasks(db: Session) -> int:
                     interview_id,
                     task,
                     "服务重启导致任务中断，可点击重试重新执行",
+                    failure=True,
                 )
                 handled += 1
     db.execute(update(Interview).where(Interview.generating).values(generating=False))

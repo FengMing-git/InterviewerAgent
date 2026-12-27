@@ -363,6 +363,53 @@ class InterviewConfig(BaseModel):
     position: str = Field(default="后端", min_length=1, max_length=16)
 
 
+class TaskFailure(BaseModel):
+    """当前失败任务最近一条失败说明（从 warnings 与任务状态派生）。"""
+
+    task: str = Field(description="失败任务：parse / analysis / research / init / report")
+    code: int | None = None
+    message: str
+    occurred_at: datetime | None = Field(
+        default=None, description="失败记录时间；旧数据没有该字段时为空"
+    )
+
+
+class StageProgress(BaseModel):
+    """单个面试阶段的方向状态计数（由 D5 提问方向派生）。"""
+
+    stage: int = Field(ge=1, le=5)
+    pending: int = Field(default=0, ge=0)
+    active: int = Field(default=0, ge=0)
+    done: int = Field(default=0, ge=0)
+
+
+class InterviewProgress(BaseModel):
+    """准备 / 面试进度视图；尚未生成提问方向时接口返回 null。"""
+
+    active_direction_id: str | None = None
+    stages: list[StageProgress] = Field(default_factory=list)
+
+
+class InterviewOverview(BaseModel):
+    """GET /interviews/overview：本人训练档案聚合统计（按需实时计算，不落库）。"""
+
+    total_count: int = Field(ge=0, description="全部面试场次")
+    completed_count: int = Field(ge=0, description="已结束（finished）场次")
+    scored_count: int = Field(ge=0, description="已结束且已评分的场次")
+    average_score: float | None = Field(default=None, description="全部已评分场次均分")
+    recent_count: int = Field(ge=0, description="最近 window_days 天内已结束场次")
+    recent_scored_count: int = Field(ge=0, description="最近窗口内已评分场次")
+    recent_average_score: float | None = Field(default=None, description="最近窗口内均分")
+    previous_scored_count: int = Field(ge=0, description="上一个等长窗口内已评分场次")
+    previous_average_score: float | None = Field(default=None, description="上一个等长窗口内均分")
+    recent_score_change: float | None = Field(
+        default=None, description="最近窗口均分减上一窗口均分；任一侧无评分样本时为空"
+    )
+    total_answers: int = Field(ge=0, description="本人全部候选人作答消息数")
+    total_duration_s: int = Field(ge=0, description="已结束面试的累计时长（秒）")
+    window_days: int = Field(default=30, ge=1, description="最近 / 上一统计窗口的天数")
+
+
 class InterviewCreated(BaseModel):
     """POST /interviews 202 响应。"""
 
@@ -380,6 +427,9 @@ class InterviewSummary(BaseModel):
     stage: int
     position: str | None = None
     total_score: float | None = None
+    report_status: str | None = Field(default=None, description="评估报告任务状态")
+    answer_count: int = Field(default=0, ge=0, description="候选人的有效作答消息数")
+    duration_s: int | None = Field(default=None, ge=0, description="面试时长（秒），未结束时为空")
     created_at: datetime
 
 
@@ -408,6 +458,12 @@ class InterviewDetail(BaseModel):
     config: InterviewConfig | None = None
     queue_position: int | None = None
     warnings: list[dict] | None = None
+    latest_failure: TaskFailure | None = Field(
+        default=None, description="当前失败任务中最近的一条失败说明；无失败任务时为空"
+    )
+    progress: InterviewProgress | None = Field(
+        default=None, description="由 D5 提问方向派生的阶段计数；未生成方向时为空"
+    )
     total_score: float | None = None
     created_at: datetime
     started_at: datetime | None = None

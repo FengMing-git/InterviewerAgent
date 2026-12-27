@@ -34,7 +34,13 @@ from app.core.errors import (
 from app.core.logger import get_logger
 from app.models.orm import Interview
 from app.models.schemas import ResumeProfile, normalize_profile
-from app.services.tasks import add_warning, load_user, merge_token_usage, task_session
+from app.services.tasks import (
+    add_warning,
+    clear_failure_warnings,
+    load_user,
+    merge_token_usage,
+    task_session,
+)
 from app.services.paddleocr import ocr_pdf
 
 log = get_logger(__name__)
@@ -287,6 +293,7 @@ def run_parse(interview_id: int, *, text: str | None = None) -> None:
             interview.profile = profile.model_dump()
             interview.parse_status = "done"
             db.commit()
+            clear_failure_warnings(interview_id, "parse")
             merge_token_usage(interview_id, result.input_tokens, result.output_tokens)
             log.info("简历解析完成：interview_id=%s（原文 %d 字符）", interview_id, len(text))
         except AppError as exc:
@@ -311,4 +318,4 @@ def _fail_parse(db, interview_id: int, code: int | None, message: str) -> None:
     if interview is not None:
         interview.parse_status = "failed"
         db.commit()
-    add_warning(db, interview_id, "parse", message, code)
+    add_warning(db, interview_id, "parse", message, code, failure=True)
